@@ -86,6 +86,34 @@ def plan(config_root):
         if text not in [edit["before"], *edit.get("previous", [])]:
             raise CompatibilityError(f"Upstream integration changed in {relative}; no files were installed.")
         changes.append((path, old, edit["after"].encode()))
+    # Upgrade callers before retiring their old components. Keep the independent
+    # clipboard launcher under its own installer and refuse partial migrations.
+    launcher = config_root / "quickshell/ii/services/LauncherSearch.qml"
+    if launcher.is_file() and "Todo.addTask" in launcher.read_text():
+        raise CompatibilityError("Install the matching clipboard integration before retiring To Do.")
+    for relative, digest in json.loads((HERE / "sidebar-upgrades.json").read_text()).items():
+        path = config_root / relative
+        if path.is_symlink() or not path.resolve().is_relative_to(config_root.resolve()):
+            raise CompatibilityError(f"Unsafe upgrade path: {relative}")
+        if not path.exists():
+            continue
+        new = (HERE / "upgrades" / path.name).read_bytes()
+        old = path.read_bytes()
+        if new == old:
+            continue
+        if hashlib.sha256(old).hexdigest() not in (digest if isinstance(digest, list) else [digest]):
+            raise CompatibilityError(f"Edited sidebar dependency: {relative}")
+        changes.append((path, old, new))
+    for relative, hashes in json.loads((HERE / "retired.json").read_text()).items():
+        path = config_root / relative
+        if path.is_symlink() or not path.resolve().is_relative_to(config_root.resolve()) or (path.exists() and not path.is_file()):
+            raise CompatibilityError(f"Unexpected retired asset: {relative}")
+        if not path.exists():
+            continue
+        old = path.read_bytes()
+        if hashlib.sha256(old).hexdigest() not in hashes:
+            raise CompatibilityError(f"Edited retired asset: {relative}. No changes made.")
+        changes.append((path, old, None))
     assets = {
         "TickDashboard.qml": "quickshell/ii/modules/ii/sidebarLeft/TickDashboard.qml",
         "InternetSwapControl.qml": "quickshell/ii/modules/ii/sidebarLeft/InternetSwapControl.qml",
@@ -94,7 +122,6 @@ def plan(config_root):
         "hyprtrack-logo.svg": "quickshell/ii/modules/ii/sidebarLeft/hyprtrack-logo.svg",
         "SidebarToolTip.qml": "quickshell/ii/modules/ii/sidebarLeft/SidebarToolTip.qml",
         "HyprTrackSummary.qml": "quickshell/ii/modules/ii/sidebarLeft/HyprTrackSummary.qml",
-        "SidebarDashboard.qml": "quickshell/ii/modules/ii/sidebarLeft/SidebarDashboard.qml",
         "hyprtrack-summary.py": "hypr/custom/scripts/hyprtrack-summary.py",
         "SpotifyMiniPlayer.qml": "quickshell/ii/modules/ii/sidebarLeft/SpotifyMiniPlayer.qml",
         "spotify-sidebar.py": "hypr/custom/scripts/spotify-sidebar.py",
@@ -135,8 +162,18 @@ def plan(config_root):
         if "Internet Swap window" in text or "^internet-swap$" in text:
             raise CompatibilityError("Internet Swap window rule was edited; installation stopped.")
         changes.append((rules, old, (text + SWAP_RULE).encode()))
-    # Install dependencies before the watched entry point can load them.
-    return sorted(changes, key=lambda change: change[0].name in ("SidebarLeftContent.qml", "keybinds.lua", "HyprTrackSummary.qml", "execs.lua"))
+    # Disable legacy tray actions before other watched files trigger a reload.
+    def install_order(change):
+        name = change[0].name
+        if name == "ConflictKiller.qml":
+            return 0
+        if name == "killDialog.qml":
+            return 1
+        if name in ("SidebarLeftContent.qml", "keybinds.lua", "HyprTrackSummary.qml", "execs.lua"):
+            return 3
+        return 2
+
+    return sorted(changes, key=install_order)
 
 
 def write_atomic(path, content, mode=None):
@@ -170,7 +207,12 @@ def install(config_root, backup_root):
     try:
         for path, old, new in changes:
             mode = path.stat().st_mode & 0o777 if path.exists() else None
-            write_atomic(path, new, 0o755 if path.name.endswith((".py", ".sh")) else mode)
+            if new is None:
+                if path.is_symlink() or path.read_bytes() != old:
+                    raise CompatibilityError(f"Changed before retirement: {path}")
+                path.unlink()
+            else:
+                write_atomic(path, new, 0o755 if path.name.endswith((".py", ".sh")) else mode)
             written.append((path, old, mode))
     except Exception:
         for path, old, mode in reversed(written):
