@@ -174,3 +174,38 @@ The final isolated outage trial probed at 15.04 seconds and switched at 20.46 se
 Each comparison used 15 alternating pairs. The Wi-Fi helper read the live service without sending commands to change the connection. The Spotify test used an empty private runtime directory. Both watchers already stop when the sidebar closes. These savings apply while it is open. The desktop's local Spotify window detection remains in place.
 
 [Sidebar changes](https://github.com/wrestle-R/Linux/commit/3c8d80c)
+
+## NetHogs connection turnover, 27 December
+
+**New connections produced the largest bursts.** Sending the same payload in eight times as many data segments over one connection barely changed median CPU usage. Opening four connections per second raised it to 20.27% of a core. In a separate control, using 40 connections opened and warmed before timing cost 0.71–0.94% during transfer. Opening the 40 as the test ran cost 16.70–17.11%. Warming moves the connection setup work outside the measurement.
+
+| Loopback workload | Data segments | Mean CPU | Peak over 500 ms | Median report gap |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 0 | 0.55% | 1.80% | 1.006 s |
+| One persistent connection | 320 | 0.62% | 1.77% | 1.000 s |
+| One connection, smaller writes | 2,560 | 0.62% | 1.89% | 1.000 s |
+| Two new connections per second | 320 | 9.58% | 16.33% | 1.000 s |
+| Four new connections per second | 320 | 20.27% | 40.05% | 1.003 s |
+
+Each table entry is the median of three 10-second runs in varied order. A separate instance of the installed private NetHogs binary listened on loopback with a filter for the local test port, cumulative byte mode, TCP and UDP support and one-second reports. The live collector stayed on its physical interface. One test process owned both ends of each TCP connection. It sent and verified 2,621,440 payload bytes in each active run at 256 KiB/s with TCP_NODELAY. Linux TCP_INFO supplied the data segment counts. Protocol overhead varies with segmentation and connection count.
+
+CPU is the capture process's scheduler runtime as a percentage of one core, sampled about every 10 ms. Half-second windows advanced by 100 ms. Report gaps measure receipt of successive refresh markers, including the boundary of the timed transfer. The longest gap was 1.70 seconds. In 100 ms windows with no marker from 50 ms before the window to 60 ms after it, median run-average CPU was 0.05% for a steady connection and 17.34% for four new connections per second. Reporting alone cannot explain the bursts.
+
+The results are consistent with finding owners of new connections. They do not separate that cost from other setup and teardown work or establish the cause of every physical-interface spike. Other builds were running on the machine. One high-churn trial recorded 66,336 bytes as unknown and four fewer captured bytes overall than the other two. All application payloads arrived. The original NetHogs configuration remains in use. No caps, filters or changes to reporting were applied to live tracking.
+
+[Aggregate measurements for all 19 trials](nethogs-loopback.csv). The control rows exclude the warmup bytes. No packet contents, addresses or process names are included.
+
+## HyprTrack report processing
+
+The Python collector now decodes complete rows together, keeps an unfinished UTF-8 sequence for the next read and shares process path strings across consecutive reports. It skips attribution arithmetic for a direction without a positive byte change or a credit to apply.
+
+| Synthetic report | CPU before | CPU after | Additional anonymous PSS before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 1,300 rows, 8 KiB reads | 1.61 ms | 1.38 ms | 460 KiB | 360 KiB |
+| 1,300 rows, 64 KiB reads | 1.79 ms | 1.58 ms | 644 KiB | 612 KiB |
+| 12,000 rows, 64 KiB reads | 21.65 ms | 16.77 ms | 4,384 KiB | 3,340 KiB |
+| 4,096 changing counters, 8 KiB reads | 12.08 ms | 10.71 ms | 2,580 KiB | 1,868 KiB |
+
+Run [check_frames.py](check_frames.py) with copies of the collector's network module from [9685e6e and 0fcaef6](https://github.com/wrestle-R/HyprTrack/compare/9685e6e...0fcaef6) as the two arguments. Seven alternating pairs ran on the same logical CPU. One in 200 counters changed in the first three cases. The last case changed every counter. The script checks totals, excluding live capture and disk writes. Memory is the increase from just before replay to the final flush. Allocator behavior varies between runs. The extra reference per row can cost memory on a first report or when every process is new.
+
+A separate comparison matched each frame's pending totals, identities and unknown counters across 311,180 rows in 1,500 frames. All 75 collector tests passed. The updated file is installed for the next normal collector start. The live process stayed running to avoid a gap in tracking. These figures describe the Python reader only.
