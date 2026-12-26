@@ -106,13 +106,37 @@ class PasteTests(unittest.TestCase):
             kwargs["stdout"].write(b"partial")
             raise paste.PasteError("decoder failed")
 
-        for identifier in ("123", "pin:" + "a" * 64):
-            with patch.object(paste, "run", side_effect=failed) as run, patch.object(paste, "deliver") as deliver:
+        with patch.object(paste, "run", side_effect=failed) as run, patch.object(paste, "deliver") as deliver:
+            with self.assertRaises(paste.PasteError):
+                paste.paste("123", TARGET)
+            run.assert_called_once()
+            self.assertTrue(run.call_args.kwargs["stdout"].closed)
+            deliver.assert_not_called()
+
+    def test_pinned_paste_uses_only_verified_bytes_and_propagates_failure(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            store = pins.PinStore(root / "pins")
+            data = (b"pinned\0content" * 30000) + b"\xff"
+            identifier = store.pin(data)
+            output = root / "output"
+            copy = root / "wl-copy"
+            copy.write_text('#!/bin/sh\ntest "$#" = 0 || exit 2\ncat > "$TEST_COPY"\n')
+            copy.chmod(0o700)
+            env = dict(PATH=folder + os.pathsep + os.environ["PATH"],
+                       CLIPBOARD_PIN_ROOT=str(store.root), TEST_COPY=str(output))
+            with patch.dict(os.environ, env), patch.object(paste, "wait_for_target", return_value=TARGET), \
+                    patch.object(paste, "deliver") as deliver:
+                paste.paste("pin:" + identifier, TARGET)
+                self.assertEqual(output.read_bytes(), data)
+                deliver.assert_called_once_with(TARGET, TARGET)
+                output.unlink()
+                Path(store.list()[0]["path"]).write_bytes(data[:-1] + b"x")
                 with self.assertRaises(paste.PasteError):
-                    paste.paste(identifier, TARGET)
-                run.assert_called_once()
-                self.assertTrue(run.call_args.kwargs["stdout"].closed)
-                deliver.assert_not_called()
+                    paste.paste("pin:" + identifier, TARGET)
+                self.assertFalse(output.exists())
+                deliver.assert_called_once()
 
     def test_closed_destination_leaves_copy_without_sending_keys(self):
         with patch.object(paste, "run") as run, patch.object(paste, "wait_for_target", side_effect=paste.PasteError("closed")):
@@ -315,6 +339,18 @@ class PinTests(unittest.TestCase):
         self.assertEqual(self.store.read(second)[0], b"two")
         self.store.unpin(first)
         self.assertEqual(len(self.store.list()), 1)
+
+    def test_snapshot_releases_lock_and_is_independent_of_later_edits(self):
+        data = b"saved contents" * 16000
+        identifier = self.store.pin(data)
+        path = Path(self.store.list()[0]["path"])
+        with self.store.snapshot(identifier) as (stream, mime):
+            with (self.root / ".lock").open("a") as lock:
+                pins.fcntl.flock(lock, pins.fcntl.LOCK_EX | pins.fcntl.LOCK_NB)
+            path.write_bytes(b"new contents")
+            self.assertEqual(stream.read(), data)
+            self.assertTrue(mime.startswith("text/"))
+        self.assertTrue(stream.closed)
 
     def test_modified_file_is_not_silently_pasted(self):
         identifier = self.store.pin(b"original")

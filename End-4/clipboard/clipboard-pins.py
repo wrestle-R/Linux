@@ -215,21 +215,34 @@ class PinStore:
             self.save(items)
         return digest
 
-    def read(self, identifier):
+    @contextmanager
+    def snapshot(self, identifier):
+        """Expose only a complete, verified snapshot, even if the original changes."""
         import hashlib
+
         if not PIN_ID.fullmatch(identifier):
             raise PinError("Invalid pinned item.")
-        with self.locked() as exists:
-            item = next((item for item in self.load() if item["id"] == identifier), None) if exists else None
-            if item is None:
-                raise PinError("This item is no longer pinned.")
-            try:
-                data = self.content_path(item).read_bytes()
-            except OSError as error:
-                raise PinError("The pinned file is missing or unreadable.") from error
-            if hashlib.sha256(data).hexdigest() != identifier:
-                raise PinError("The pinned file has changed. Re-pin the original item before pasting.")
-            return data, item["mime"]
+        with os.fdopen(os.memfd_create("clipboard-pin"), "w+b") as payload:
+            with self.locked() as exists:
+                item = next((item for item in self.load() if item["id"] == identifier), None) if exists else None
+                if item is None:
+                    raise PinError("This item is no longer pinned.")
+                digest = hashlib.sha256()
+                try:
+                    with self.content_path(item).open("rb") as source:
+                        while chunk := source.read(128 * 1024):
+                            digest.update(chunk)
+                            payload.write(chunk)
+                except OSError as error:
+                    raise PinError("The pinned file is missing or unreadable.") from error
+                if digest.hexdigest() != identifier:
+                    raise PinError("The pinned file has changed. Re-pin the original item before pasting.")
+            payload.seek(0)
+            yield payload, item["mime"]
+
+    def read(self, identifier):
+        with self.snapshot(identifier) as (payload, mime):
+            return payload.read(), mime
 
     def unpin(self, identifier):
         if not PIN_ID.fullmatch(identifier):
@@ -268,9 +281,12 @@ def arguments():
     if sys.argv[1:] in (["list"], ["match"]):
         return sys.argv[1], None
 
+    if len(sys.argv) == 3 and sys.argv[1] in ("read", "copy", "copy-for-paste") and PIN_ID.fullmatch(sys.argv[2]):
+        return sys.argv[1], sys.argv[2]
+
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("list", "pin", "unpin", "read", "copy", "match"))
+    parser.add_argument("command", choices=("list", "pin", "unpin", "read", "copy", "copy-for-paste", "match"))
     parser.add_argument("identifier", nargs="?")
     args = parser.parse_args()
     if args.command not in ("list", "match") and not args.identifier:
@@ -289,18 +305,24 @@ def main():
             store.pin_history(identifier, sys.stdin.read())
         elif command == "unpin":
             store.unpin(identifier)
-        elif command in ("read", "copy"):
-            data, mime = store.read(identifier)
-            if command == "read":
-                sys.stdout.buffer.write(data)
-            else:
-                subprocess.run(["wl-copy", "--type", mime], input=data, check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        elif command in ("read", "copy", "copy-for-paste"):
+            with store.snapshot(identifier) as (payload, mime):
+                if command == "read":
+                    import shutil
+                    shutil.copyfileobj(payload, sys.stdout.buffer, 128 * 1024)
+                elif command == "copy-for-paste":
+                    # Keep wl-copy's type detection and the paste helper's timeout.
+                    # Replacing this process also avoids passing a second full copy.
+                    os.dup2(payload.fileno(), 0)
+                    os.execvp("wl-copy", ["wl-copy"])
+                else:
+                    subprocess.run(["wl-copy", "--type", mime], stdin=payload, check=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             return 0
         print(json.dumps(store.list(), ensure_ascii=False))
     except (PinError, OSError, subprocess.SubprocessError) as error:
         message = str(error) if isinstance(error, PinError) else "Pinned clipboard operation failed."
-        if command != "read":
+        if command not in ("read", "copy-for-paste"):
             try:
                 subprocess.Popen(["notify-send", "-a", "Clipboard", "Clipboard", message],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
