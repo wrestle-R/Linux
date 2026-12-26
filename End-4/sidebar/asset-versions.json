@@ -17,7 +17,8 @@
     "78d1e93aaf1ec5ab3c6a4767eee06c1f79be1f85ab08fadfcbf47262dcfa2ace"
   ],
   "spotify-sidebar.py": [
-    "c44ae10ba060ef8a4912d9b80a4282189bacd65ec92b0c0b04d047d99a2d3a06"
+    "c44ae10ba060ef8a4912d9b80a4282189bacd65ec92b0c0b04d047d99a2d3a06",
+    "60cafb036dbc2e50cdc47e90c2e093806b9504656d0050e4e3ad835e56cb7ae9"
   ],
   "TickDashboard.qml": [
     "b859bed7958fec13516a5479f1f1a78fc48940b9cbbef3d237d6a786ab2b8463",
@@ -28,5 +29,8 @@
   ],
   "spotify-shortcuts.lua": [
     "8c3e3af8d5226f5b00c81c2944f41f4bb2ad3a02688d7cf73f879227321d92a1"
+  ],
+  "internet-swap-sidebar.py": [
+    "686b099da7eb7223fc082433fd53ce8feb8fb6df301d981370abba274fe04452"
   ]
 }

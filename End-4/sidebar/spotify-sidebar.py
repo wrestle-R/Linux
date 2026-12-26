@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
 """Personal sidebar adapter for the installed Spotify TUI. No account credentials."""
 
-import argparse
-import fcntl
 import json
 import os
-from pathlib import Path
-import re
-import shutil
 import socket
 import stat
-import subprocess
 import sys
 import time
-import uuid
 
 
 LIMIT = 256 * 1024
@@ -24,15 +17,16 @@ class PlayerError(Exception):
 
 
 def runtime_dir():
-    return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "spotify-tui"
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "spotify-tui")
 
 
 def request(method, params=None, path=None, timeout=3):
-    path = path or runtime_dir() / "player.sock"
+    path = path or os.path.join(runtime_dir(), "player.sock")
     try:
-        info = path.stat()
+        info = os.stat(path)
         if info.st_uid != os.getuid() or not stat.S_ISSOCK(info.st_mode):
             raise PlayerError("Playback socket is unavailable")
+        import uuid
         request_id = uuid.uuid4().hex
         deadline = time.monotonic() + timeout
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
@@ -90,6 +84,8 @@ def state(path=None):
 
 
 def executable():
+    import shutil
+    from pathlib import Path
     installed = Path.home() / ".local/bin/spotify-tui"
     found = str(installed) if installed.is_file() else shutil.which("spotify-tui")
     if not found:
@@ -99,8 +95,14 @@ def executable():
 
 def open_player():
     """Focus an existing TUI window, otherwise launch the downloaded installation."""
+    import fcntl
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+
     binary = executable()
-    directory = runtime_dir()
+    directory = Path(runtime_dir())
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / "sidebar-open.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -128,16 +130,27 @@ def open_player():
         time.sleep(1.5)
 
 
+def watch():
+    try:
+        while True:
+            print(json.dumps(state()), flush=True)
+            time.sleep(1)
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+
+
 def main():
+    if sys.argv[1:] == ["watch"]:
+        return watch()
+
+    import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("state", "watch", "open", "toggle_pause", "next", "previous", "seek"))
     parser.add_argument("value", nargs="?", type=int)
     args = parser.parse_args()
     try:
         if args.action == "watch":
-            while True:
-                print(json.dumps(state()), flush=True)
-                time.sleep(1)
+            return watch()
         elif args.action == "state":
             print(json.dumps(state()))
         elif args.action == "open":

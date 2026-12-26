@@ -80,7 +80,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn("private", result["message"])
 
     def test_missing_socket_never_starts_player(self):
-        with patch.object(player.subprocess, "Popen") as launch:
+        with patch("subprocess.Popen") as launch:
             self.assertFalse(player.state(self.path)["ok"])
             launch.assert_not_called()
         self.assertFalse(self.path.exists())
@@ -102,9 +102,9 @@ class ProtocolTests(unittest.TestCase):
     def test_launcher_focuses_existing_window_without_spawning(self):
         with patch.object(player, "runtime_dir", return_value=Path(self.temp.name)), \
              patch.object(player, "executable", return_value="/installed/spotify-tui"), \
-             patch.object(player.shutil, "which", return_value="/usr/bin/hyprctl"), \
-             patch.object(player.subprocess, "check_output", side_effect=[b'[{"class":"spotify-tui","address":"0xabc"}]', "ok\n"]) as focus, \
-             patch.object(player.subprocess, "Popen") as launch:
+             patch("shutil.which", return_value="/usr/bin/hyprctl"), \
+             patch("subprocess.check_output", side_effect=[b'[{"class":"spotify-tui","address":"0xabc"}]', "ok\n"]) as focus, \
+             patch("subprocess.Popen") as launch:
             player.open_player()
             self.assertEqual(focus.call_args.args[0][-1], 'hl.dsp.focus({window="address:0xabc"})')
             launch.assert_not_called()
