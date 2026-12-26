@@ -21,7 +21,7 @@ Image {
         width: Math.min(parent.width, parent.height, 48)
         height: width
         visible: stateImage.showPlaceholder && stateImage.resolvedImageState !== ""
-        source: Qt.resolvedUrl("../../../assets/image-states/" + (stateImage.resolvedImageState || "no-image") + ".svg")
+        source: visible ? Qt.resolvedUrl("../../../assets/image-states/" + stateImage.resolvedImageState + ".svg") : ""
         fillMode: Image.PreserveAspectFit
         RotationAnimator on rotation {
             from: 0; to: 360; duration: 1400; loops: Animation.Infinite
