@@ -17,12 +17,23 @@ Singleton {
     property list<var> list
     // Build the fuzzy index only on the first nonempty search. A list change
     // replaces the closure, dropping both the old index and prefix results.
+    Timer {
+        id: releaseEmojiIndex
+        interval: 30000
+        onTriggered: root.searchIndex(null)
+    }
     readonly property var searchIndex: {
         const rows = Array.from(root.list);
         const recent = new Map();
         let targets;
         return query => {
+            if (query === null) {
+                recent.clear();
+                targets = undefined;
+                return rows;
+            }
             if (!query) return rows;
+            releaseEmojiIndex.restart();
             if (recent.has(query)) return recent.get(query);
             if (!targets) targets = rows.map(row => Fuzzy.prepare(row));
             const matches = Fuzzy.go(query, targets, {all:true}).map(r => r.target);
