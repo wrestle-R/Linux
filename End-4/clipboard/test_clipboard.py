@@ -317,6 +317,15 @@ class PinTests(unittest.TestCase):
             matches = self.store.match_history(["2\timage", "3\timage"])
         self.assertEqual(matches, {"2\timage": pin_id})
 
+    def test_listing_still_checks_each_file_for_symlink_escape(self):
+        self.store.pin(b"first")
+        self.store.pin(b"second")
+        file = Path(self.store.list()[-1]["path"])
+        file.unlink()
+        file.symlink_to(self.root.parent / "outside")
+        with self.assertRaises(pins.PinError):
+            self.store.list()
+
     def test_list_paths_are_not_saved_in_the_index(self):
         self.store.pin(b"hello")
         self.assertTrue(Path(self.store.list()[0]["path"]).is_file())

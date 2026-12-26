@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Keep pinned clipboard originals independently of rolling cliphist history."""
 
-import argparse
 from contextlib import contextmanager
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -40,6 +38,7 @@ def atomic_write(path, data):
 
 def history_digest(identifier):
     """Verify full cliphist output without holding an image in memory."""
+    import hashlib
     import selectors
     import time
 
@@ -95,24 +94,25 @@ class PinStore:
             items = index["items"]
             if index["version"] != 1 or not isinstance(items, list):
                 raise ValueError()
+            resolved_root = self.root.resolve()
             for item in items:
                 if not isinstance(item, dict) or not PIN_ID.fullmatch(item.get("id", "")):
                     raise ValueError()
-                path = self.content_path(item)
+                path = self.content_path(item, resolved_root)
                 if include_paths:
                     item["path"] = str(path)
             return items
         except (ValueError, KeyError, TypeError) as error:
             raise PinError("The pinned clipboard index is invalid; it has been left untouched.") from error
 
-    def content_path(self, item):
+    def content_path(self, item, resolved_root=None):
         relative = Path(item["file"])
         if relative.is_absolute() or len(relative.parts) != 2 or relative.parts[0] not in ("text", "images", "files"):
             raise PinError("Invalid pinned file path.")
         if not relative.name.startswith(item["id"] + ".") or ".." in relative.parts:
             raise PinError("Invalid pinned file name.")
         path = self.root / relative
-        if self.root.resolve() not in path.resolve().parents:
+        if (resolved_root or self.root.resolve()) not in path.resolve().parents:
             raise PinError("Pinned file points outside the clipboard folder.")
         return path
 
@@ -126,6 +126,7 @@ class PinStore:
             return self.load(include_paths=True)
 
     def pin(self, data, source_entry=""):
+        import hashlib
         from datetime import datetime, timezone
         digest = hashlib.sha256(data).hexdigest()
         try:
@@ -164,6 +165,7 @@ class PinStore:
         return digest
 
     def read(self, identifier):
+        import hashlib
         if not PIN_ID.fullmatch(identifier):
             raise PinError("Invalid pinned item.")
         with self.locked() as exists:
@@ -189,6 +191,7 @@ class PinStore:
                 self.content_path(removed).unlink(missing_ok=True)
 
     def match_history(self, entries, decode=None):
+        import hashlib
         with self.locked() as exists:
             items = self.load() if exists else []
         identifiers = {item["id"] for item in items}
@@ -209,32 +212,42 @@ class PinStore:
         return matches
 
 
-def main():
+def arguments():
+    # These two commands run on picker open and never take an identifier.
+    if sys.argv[1:] in (["list"], ["match"]):
+        return sys.argv[1], None
+
+    import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("list", "pin", "unpin", "read", "copy", "match"))
     parser.add_argument("identifier", nargs="?")
     args = parser.parse_args()
+    if args.command not in ("list", "match") and not args.identifier:
+        parser.error("This command requires an item ID.")
+    return args.command, args.identifier
+
+
+def main():
+    command, identifier = arguments()
     store = PinStore()
     try:
-        if args.command not in ("list", "match") and not args.identifier:
-            parser.error("This command requires an item ID.")
-        if args.command == "match":
+        if command == "match":
             print(json.dumps(store.match_history(sys.stdin.read().splitlines()), ensure_ascii=False))
             return 0
-        if args.command == "pin":
-            if not re.fullmatch(r"[0-9]+", args.identifier):
+        if command == "pin":
+            if not re.fullmatch(r"[0-9]+", identifier):
                 raise PinError("Invalid history item.")
             try:
-                data = subprocess.run(["cliphist", "decode"], input=args.identifier.encode(),
+                data = subprocess.run(["cliphist", "decode"], input=identifier.encode(),
                                       capture_output=True, timeout=10, check=True).stdout
             except (OSError, subprocess.SubprocessError) as error:
                 raise PinError("Could not pin this history item. It may have been removed.") from error
             store.pin(data, sys.stdin.read())
-        elif args.command == "unpin":
-            store.unpin(args.identifier)
-        elif args.command in ("read", "copy"):
-            data, mime = store.read(args.identifier)
-            if args.command == "read":
+        elif command == "unpin":
+            store.unpin(identifier)
+        elif command in ("read", "copy"):
+            data, mime = store.read(identifier)
+            if command == "read":
                 sys.stdout.buffer.write(data)
             else:
                 subprocess.run(["wl-copy", "--type", mime], input=data, check=True,
@@ -243,7 +256,7 @@ def main():
         print(json.dumps(store.list(), ensure_ascii=False))
     except (PinError, OSError, subprocess.SubprocessError) as error:
         message = str(error) if isinstance(error, PinError) else "Pinned clipboard operation failed."
-        if args.command != "read":
+        if command != "read":
             try:
                 subprocess.Popen(["notify-send", "-a", "Clipboard", "Clipboard", message],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
