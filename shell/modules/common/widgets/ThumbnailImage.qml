@@ -33,23 +33,30 @@ StyledImage {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
     }
 
-    onSourceSizeChanged: {
-        if (!root.generateThumbnail) return;
-        thumbnailGeneration.running = false;
-        thumbnailGeneration.running = true;
+    onThumbnailPathChanged: generateDelay.restart()
+    Timer {
+        id: generateDelay
+        interval: 100
+        onTriggered: {
+            if (!root.generateThumbnail || !root.sourcePath || !root.thumbnailPath) return;
+            if (thumbnailGeneration.running) {
+                restart();
+                return;
+            }
+            thumbnailGeneration.output = FileUtils.trimFileProtocol(root.thumbnailPath);
+            thumbnailGeneration.exec(["bash", "-c",
+                '[ -f "$2" ] && exit 0; nice -n 10 magick -limit thread 1 -limit memory 96MiB -limit map 192MiB "$1" -resize "$3" "$2" && exit 42; exit 1',
+                "thumbnail", root.sourcePath, thumbnailGeneration.output,
+                Images.thumbnailSizes[root.thumbnailSizeName] + "x" + Images.thumbnailSizes[root.thumbnailSizeName]]);
+        }
     }
     Process {
         id: thumbnailGeneration
-        command: {
-            const maxSize = Images.thumbnailSizes[root.thumbnailSizeName];
-            return ["bash", "-c", 
-                `[ -f '${FileUtils.trimFileProtocol(root.thumbnailPath)}' ] && exit 0 || { magick '${root.sourcePath}' -resize ${maxSize}x${maxSize} '${FileUtils.trimFileProtocol(root.thumbnailPath)}' && exit 1; }`
-            ]
-        }
+        property string output
         onExited: (exitCode, exitStatus) => {
-            if (exitCode === 1) { // Force reload if thumbnail had to be generated
+            if (exitCode === 42 && output === FileUtils.trimFileProtocol(root.thumbnailPath)) { // Force reload if thumbnail had to be generated
                 root.source = "";
-                root.source = root.thumbnailPath; // Force reload
+                root.source = Qt.binding(() => root.thumbnailPath); // Force reload
             }
         }
     }
