@@ -35,28 +35,16 @@ Singleton {
         return (kb / (1024 * 1024)).toFixed(1) + " GB";
     }
 
-    function updateMemoryUsageHistory() {
-        memoryUsageHistory = [...memoryUsageHistory, memoryUsedPercentage]
-        if (memoryUsageHistory.length > historyLength) {
-            memoryUsageHistory.shift()
-        }
-    }
-    function updateSwapUsageHistory() {
-        swapUsageHistory = [...swapUsageHistory, swapUsedPercentage]
-        if (swapUsageHistory.length > historyLength) {
-            swapUsageHistory.shift()
-        }
-    }
-    function updateCpuUsageHistory() {
-        cpuUsageHistory = [...cpuUsageHistory, cpuUsage]
-        if (cpuUsageHistory.length > historyLength) {
-            cpuUsageHistory.shift()
-        }
+    function appendSample(history, sample) {
+        if (historyLength <= 0) return [];
+        const next = history.slice(Math.max(0, history.length - historyLength + 1));
+        next.push(sample);
+        return next;
     }
     function updateHistories() {
-        updateMemoryUsageHistory()
-        updateSwapUsageHistory()
-        updateCpuUsageHistory()
+        memoryUsageHistory = appendSample(memoryUsageHistory, memoryUsedPercentage);
+        swapUsageHistory = appendSample(swapUsageHistory, swapUsedPercentage);
+        cpuUsageHistory = appendSample(cpuUsageHistory, cpuUsage);
     }
 
 	Timer {
