@@ -3,7 +3,6 @@
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -12,7 +11,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 
 PIN_ID = re.compile(r"[0-9a-f]{64}\Z")
@@ -26,6 +24,7 @@ class PinError(Exception):
 
 
 def atomic_write(path, data):
+    import tempfile
     fd, name = tempfile.mkstemp(prefix=".pin-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -37,6 +36,36 @@ def atomic_write(path, data):
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+
+def history_digest(identifier):
+    """Verify full cliphist output without holding an image in memory."""
+    import selectors
+    import time
+
+    digest = hashlib.sha256()
+    with subprocess.Popen(["cliphist", "decode"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+        deadline = time.monotonic() + 5
+        try:
+            process.stdin.write(identifier.encode())
+            process.stdin.close()
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise subprocess.TimeoutExpired(process.args, 5)
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+            if process.wait(timeout=max(0, deadline - time.monotonic())):
+                return None
+            return digest.hexdigest()
+        finally:
+            if process.poll() is None:
+                process.kill()
 
 
 class PinStore:
@@ -57,7 +86,7 @@ class PinStore:
             fcntl.flock(lock, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
             yield True
 
-    def load(self):
+    def load(self, *, include_paths=False):
         path = self.root / "index.json"
         if not path.exists():
             return []
@@ -69,7 +98,9 @@ class PinStore:
             for item in items:
                 if not isinstance(item, dict) or not PIN_ID.fullmatch(item.get("id", "")):
                     raise ValueError()
-                self.content_path(item)
+                path = self.content_path(item)
+                if include_paths:
+                    item["path"] = str(path)
             return items
         except (ValueError, KeyError, TypeError) as error:
             raise PinError("The pinned clipboard index is invalid; it has been left untouched.") from error
@@ -92,9 +123,10 @@ class PinStore:
         with self.locked() as exists:
             if not exists:
                 return []
-            return [dict(item, path=str(self.content_path(item))) for item in self.load()]
+            return self.load(include_paths=True)
 
     def pin(self, data, source_entry=""):
+        from datetime import datetime, timezone
         digest = hashlib.sha256(data).hexdigest()
         try:
             mime = subprocess.run(["file", "--brief", "--mime-type", "-"], input=data,
@@ -157,7 +189,8 @@ class PinStore:
                 self.content_path(removed).unlink(missing_ok=True)
 
     def match_history(self, entries, decode=None):
-        items = self.list()
+        with self.locked() as exists:
+            items = self.load() if exists else []
         identifiers = {item["id"] for item in items}
         previews = {source.split("\t", 1)[1] for item in items
                     for source in item["sources"] if "\t" in source}
@@ -167,12 +200,10 @@ class PinStore:
             if not separator or preview not in previews or not re.fullmatch(r"[0-9]+", identifier):
                 continue
             try:
-                data = (decode(identifier) if decode is not None else subprocess.run(
-                    ["cliphist", "decode"], input=identifier.encode(), capture_output=True,
-                    timeout=5, check=True).stdout)
+                digest = (hashlib.sha256(decode(identifier)).hexdigest()
+                          if decode is not None else history_digest(identifier))
             except (OSError, subprocess.SubprocessError):
                 continue  # The rolling history may have removed this item during refresh.
-            digest = hashlib.sha256(data).hexdigest()
             if digest in identifiers:
                 matches[entry] = digest
         return matches

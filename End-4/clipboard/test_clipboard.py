@@ -279,6 +279,21 @@ class PinTests(unittest.TestCase):
         matches = self.store.match_history(["2\tsame preview", "3\tsame preview"], samples.__getitem__)
         self.assertEqual(matches, {"2\tsame preview": pin_id})
 
+    def test_streamed_match_needs_all_bytes_and_successful_exit(self):
+        import os
+        decoder = Path(self.temp.name) / "cliphist"
+        decoder.write_text("#!/bin/sh\nread id\nhead -c 524289 /dev/zero\ntest \"$id\" = 2\n")
+        decoder.chmod(0o700)
+        pin_id = self.store.pin(bytes(524289), "1\timage")
+        with patch.dict(os.environ, PATH=str(decoder.parent) + os.pathsep + os.environ["PATH"]):
+            matches = self.store.match_history(["2\timage", "3\timage"])
+        self.assertEqual(matches, {"2\timage": pin_id})
+
+    def test_list_paths_are_not_saved_in_the_index(self):
+        self.store.pin(b"hello")
+        self.assertTrue(Path(self.store.list()[0]["path"]).is_file())
+        self.assertNotIn("path", self.store.load()[0])
+
     def test_reused_history_id_is_not_mistaken_for_saved_content(self):
         self.store.pin(b"original complete content", "1\tsame preview")
         matches = self.store.match_history(["1\tsame preview"], lambda _: b"other complete content")
