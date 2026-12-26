@@ -102,3 +102,7 @@ The network replay used five alternating launches per build and 12 frames per la
 History cleanup used seven paired temporary databases with 45,500 activity intervals and 101,500 coverage rows. The 30-day retention rule and totals were unchanged. The offline status timestamp now refreshes once per minute while disconnected. Reconnect checks still run every five seconds.
 
 [Collector changes](https://github.com/wrestle-R/HyprTrack/compare/0b33920...2f87772)
+
+### Live check
+
+In three 30-second sessions sampled every half second, the Python collector peaked at 4% of one core before restart and 2% in each follow-up. Its voluntary context switches went from 43 to 16 and 14. NetHogs itself peaked at 24% before and 56% and 54% afterwards. Traffic and the number of tracked processes differed. These samples do not establish a decrease in desktop-wide spikes or steady-state RAM. Both the network thread and NetHogs were running at nice 4. The window thread remained at nice 0.
