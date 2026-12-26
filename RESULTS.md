@@ -106,3 +106,20 @@ History cleanup used seven paired temporary databases with 45,500 activity inter
 ### Live check
 
 In three 30-second sessions sampled every half second, the Python collector peaked at 4% of one core before restart and 2% in each follow-up. Its voluntary context switches went from 43 to 16 and 14. NetHogs itself peaked at 24% before and 56% and 54% afterwards. Traffic and the number of tracked processes differed. These samples do not establish a decrease in desktop-wide spikes or steady-state RAM. Both the network thread and NetHogs were running at nice 4. The window thread remained at nice 0.
+
+## Window changes and capture trials, 27 December
+
+The activity collector now reuses one SQLite connection during a burst of title or focus changes. Each update commits independently. A checkpoint, pause, disconnect or failed transaction closes the handle. The connection asks SQLite for a 128 KiB page cache while it is open.
+
+| 1,000 simulated window changes | Before | After |
+| --- | ---: | ---: |
+| CPU time with a checkpoint every 20 changes | 249 ms | 144 ms |
+| Read calls in the same run | 16,544 | 2,882 |
+| Write calls in the same run | 27,558 | 27,558 |
+| CPU time with a checkpoint after every change | 297 ms | 248 ms |
+
+The benchmark compared seven alternating pairs in temporary databases with 25,000 existing intervals. All 1,000 new rows matched for each pair. Anonymous RAM after the run differed by about 20 KiB. No idle memory saving is claimed. To repeat, run `python3 check_activity.py BEFORE AFTER` with local copies of the HyprTrack monitor from commits `2f87772` and `9685e6e`.
+
+**NetHogs experiments.** The installed private helper and the system binary averaged 5.92% and 5.79% of a core in one simultaneous 90-second trial. The small difference did not justify switching. The tracking service still uses its original private executable.
+
+Two trials paired fresh copies of the private helper on the same interface. At a quota of 40% of one core, the half-second peak fell from 98% to 42%, but the limited copy emitted 118 complete reports versus 120 and its totals differed. With a 60% quota, both copies emitted 180 reports and aggregate byte deltas matched after warmup and cooldown, but the unattributed byte delta was 739,125 versus 410,811. The peaks were 58% and 52%. Start and refresh timing can affect attribution. The results do not establish causation. Four separate loopback trials matched the test application's final byte counts. Neither quota was installed.
