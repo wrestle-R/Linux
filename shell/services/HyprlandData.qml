@@ -131,7 +131,8 @@ Singleton {
             largestByWorkspace = largest;
             windowList = clients;
             windowByAddress = byAddress;
-            addresses = clients.map(win => win.address);
+            if (clients.length !== addresses.length || clients.some((win, i) => win.address !== addresses[i]))
+                addresses = clients.map(win => win.address);
         }
         const withIds = rows => Array.isArray(rows) && rows.every(row => Number.isInteger(row?.id));
         const displays = readReply("monitors", parts[1], withIds);
