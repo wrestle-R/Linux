@@ -73,12 +73,14 @@ def plan(config_root):
         if text.count(before) != 1:
             raise CompatibilityError(f"Upstream integration changed in {relative}; no files were installed.")
         updated[path] = text.replace(before, after, 1)
-    for name in ("clipboard-paste.py", "clipboard-pins.py"):
+    for name in ("clipboard-paste.py", "clipboard-pins.py", "hypr_snapshot.py"):
         source = HERE / name
-        if not source.exists() and name == "clipboard-pins.py":
+        if not source.exists() and name != "clipboard-paste.py":
             continue  # Supports minimal integration fixtures and older saved packages.
         helper = config_root / "hypr/custom/scripts" / name
         original[helper] = helper.read_bytes() if helper.exists() else None
+        if name == "hypr_snapshot.py" and original[helper] not in (None, source.read_bytes()):
+            raise CompatibilityError("Existing Hyprland snapshot helper has local edits.")
         updated[helper] = source.read_text()
     return [(path, original[path], text.encode()) for path, text in updated.items()
             if original[path] != text.encode()]

@@ -36,6 +36,12 @@ def run(argv, **kwargs):
 
 
 def hypr(command, *args):
+    if not args:
+        try:
+            from hypr_snapshot import read
+            return read(command)
+        except (ImportError, OSError, ValueError, KeyError):
+            pass
     try:
         return json.loads(run(["hyprctl", "-j", command, *args], capture_output=True).stdout)
     except (ValueError, UnicodeError) as error:
@@ -151,14 +157,23 @@ def wait_for_target(target):
 
 def paste(entry_id, target):
     if re.fullmatch(r"pin:[0-9a-f]{64}", entry_id):
-        data = run(["python3", str(Path(__file__).with_name("clipboard-pins.py")),
-                    "read", entry_id[4:]], capture_output=True).stdout
+        decoder = ["python3", str(Path(__file__).with_name("clipboard-pins.py")), "read", entry_id[4:]]
+        identifier = None
     elif re.fullmatch(r"[0-9]+", entry_id):
-        # cliphist 0.7 parses a bare numeric stdin value literally; a trailing newline fails.
-        data = run(["cliphist", "decode"], input=entry_id.encode(), capture_output=True).stdout
+        # cliphist parses a bare numeric stdin value literally, without a newline.
+        decoder = ["cliphist", "decode"]
+        identifier = entry_id.encode()
     else:
         raise PasteError("Invalid clipboard item.")
-    run(["wl-copy"], input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Keep a single anonymous copy until decoding succeeds. A direct pipe to
+    # wl-copy would publish truncated clipboard data on a decoder failure.
+    try:
+        with os.fdopen(os.memfd_create("clipboard-paste"), "w+b") as payload:
+            run(decoder, input=identifier, stdout=payload, stderr=subprocess.DEVNULL)
+            payload.seek(0)
+            run(["wl-copy"], stdin=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        raise PasteError("Could not buffer the clipboard item.") from error
     window = wait_for_target(target)
     deliver(target, window)
 

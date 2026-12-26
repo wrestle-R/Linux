@@ -88,16 +88,34 @@ class PasteTests(unittest.TestCase):
 
     def test_decode_bytes_pass_unchanged_and_only_paste_keys_are_sent(self):
         data = b"hello\n$(never-a-shell)\x00\xff"
-        with patch.object(paste, "run") as run, patch.object(paste, "wait_for_target", return_value=TARGET), patch.object(paste, "deliver") as deliver:
-            run.return_value.stdout = data
+        def execute(argv, **kwargs):
+            if argv == ["cliphist", "decode"]:
+                self.assertEqual(kwargs["input"], b"123")
+                kwargs["stdout"].write(data)
+            else:
+                self.assertEqual(argv, ["wl-copy"])
+                self.assertEqual(kwargs["stdin"].read(), data)
+
+        with patch.object(paste, "run", side_effect=execute) as run, patch.object(paste, "wait_for_target", return_value=TARGET), patch.object(paste, "deliver") as deliver:
             paste.paste("123", TARGET)
-        self.assertEqual(run.call_args_list[1].kwargs["input"], data)
         deliver.assert_called_once_with(TARGET, TARGET)
         self.assertEqual(run.call_count, 2)
 
+    def test_failed_decode_never_publishes_partial_data(self):
+        def failed(argv, **kwargs):
+            kwargs["stdout"].write(b"partial")
+            raise paste.PasteError("decoder failed")
+
+        for identifier in ("123", "pin:" + "a" * 64):
+            with patch.object(paste, "run", side_effect=failed) as run, patch.object(paste, "deliver") as deliver:
+                with self.assertRaises(paste.PasteError):
+                    paste.paste(identifier, TARGET)
+                run.assert_called_once()
+                self.assertTrue(run.call_args.kwargs["stdout"].closed)
+                deliver.assert_not_called()
+
     def test_closed_destination_leaves_copy_without_sending_keys(self):
         with patch.object(paste, "run") as run, patch.object(paste, "wait_for_target", side_effect=paste.PasteError("closed")):
-            run.return_value.stdout = b"test"
             with self.assertRaises(paste.PasteError):
                 paste.paste("123", TARGET)
         self.assertEqual([call.args[0][0] for call in run.call_args_list], ["cliphist", "wl-copy"])
@@ -122,7 +140,7 @@ class PasteTests(unittest.TestCase):
                         if argv == ["cliphist", "decode"]:
                             return original_run(["cliphist", "-db-path", db, "decode"], **kwargs)
                         if argv == ["wl-copy"]:
-                            copied.append(kwargs["input"])
+                            copied.append(kwargs["stdin"].read())
                             return subprocess.CompletedProcess(argv, 0)
                         self.fail(f"Unexpected command: {argv[0]}")
 
@@ -178,6 +196,16 @@ class IntegrationTests(unittest.TestCase):
         custom.install(self.config, self.backups)
         self.assertEqual(len(list(self.backups.iterdir())), count)
         self.assertEqual(self.custom_file.read_text(), "keep this binding")
+
+    def test_snapshot_helper_preserves_local_edits(self):
+        (self.package / "hypr_snapshot.py").write_text("# snapshot")
+        custom.install(self.config, self.backups)
+        helper = self.config / "hypr/custom/scripts/hypr_snapshot.py"
+        self.assertEqual(helper.read_text(), "# snapshot")
+        self.assertEqual(custom.plan(self.config), [])
+        helper.write_text("# personal edit")
+        with self.assertRaises(custom.CompatibilityError):
+            custom.plan(self.config)
 
     def test_upstream_change_stops_entire_install(self):
         (self.config / "quickshell/ii/two.qml").write_text("unrecognized upstream code")
