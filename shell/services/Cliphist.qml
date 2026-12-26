@@ -31,7 +31,7 @@ Singleton {
     property var pinQueue: []
     property var pinnedHistory: ({})
     property bool pinMatchPending: false
-    onEntriesChanged: pinMatchDelay.restart()
+    onEntriesChanged: if (pinnedEntries.length) pinMatchDelay.restart()
     onPinnedEntriesChanged: pinMatchDelay.restart()
 
     Timer {
@@ -39,7 +39,7 @@ Singleton {
         interval: 40
         onTriggered: {
             if (root.pinnedEntries.length === 0) {
-                root.pinnedHistory = ({});
+                if (Object.keys(root.pinnedHistory).length) root.pinnedHistory = ({});
                 return;
             }
             if (pinMatch.running) {
@@ -79,6 +79,7 @@ Singleton {
         }
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!root.pinnedEntries.length || root.pinMatchPending) return;
                 try { root.pinnedHistory = JSON.parse(text); } catch (error) {}
             }
         }
