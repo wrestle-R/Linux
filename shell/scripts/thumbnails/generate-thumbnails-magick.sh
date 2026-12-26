@@ -115,11 +115,12 @@ case "$MODE" in
             echo "Directory not found: $TARGET"
             exit 2
         fi
+        failed=0
         for f in "$TARGET"/*; do
             [ -f "$f" ] || continue
-            generate_thumbnail "$f" &
+            generate_thumbnail "$f" || failed=1
         done
-        wait
+        exit "$failed"
         ;;
     *)
         usage
