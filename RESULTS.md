@@ -33,3 +33,23 @@ Run check_cache.py, check_idle.py, check_expiry.py and check_thumbnails.py with 
 Run check_typing.py to replay 12 search edits per sequence. The two original run medians were 1.3 and 0.6 ms per sequence. With reusable command and web rows they were 0.2 and 0.4 ms. IDs, names, types and verbs matched. This measures result construction only.
 
 Run check_images.py for the synthetic image test. Loading placeholders only when needed saved roughly 0.14 MiB across 500 decorative images. This small difference may be within measurement noise. The drawer and OCR sources have separate Git histories.
+
+## Clipboard and HyprTrack
+
+| Operation | Before | After | Measurement |
+| --- | ---: | ---: | --- |
+| Buffer a 32 MiB paste | 168.6 ms | 41.2 ms | Median elapsed time for nine runs per version |
+| Paste helper peak RSS | 82.3 MiB | 18.7 MiB | Same runs, Python parent only |
+| List 40 pinned items | 209 ms | 130 ms | Median elapsed time for 11 launches per version under load |
+| Process a 4,096-row network report | 20.3 ms | 10.9 ms | CPU per report with 64 KiB reads |
+| Compute the seven-day sidebar summary | 192.4 ms | 97.6 ms | Median CPU for 11 reads per version on the live database |
+
+The paste benchmark used a zero-filled stream and a byte counter in place of the decoder and Wayland client. It excludes focus restoration and delivery. The new path still needs a temporary, memory-backed file the size of the payload. Its pages and child processes are outside the Python RSS measurement. A separate virtual Wayland session verified clipboard round trips for text, a PNG and a 1 MiB selection. A failed decoder leaves the clipboard alone.
+
+The pin test used a synthetic index and compared the JSON byte for byte. Startup time varies with other workloads. Each file still gets an individual check for paths outside the pin folder.
+
+The network test replayed 12 synthetic reports per batch, alternating seven batches per build. With 8 KiB reads, CPU time fell from 21.1 to 11.2 ms per report. Both versions produced the same totals. The collector checks physical interfaces once per second, so it may take up to a second to notice a change. The test excludes NetHogs itself.
+
+The live database comparison used a cutoff two minutes in the past to exclude incoming traffic. Summaries matched across nine time windows. The end-time index occupied 1.7 MiB at the time of measurement and adds some work when intervals open and close. Older databases without the index remain readable.
+
+The relevant changes are in [Linux](https://github.com/wrestle-R/Linux/compare/791f678...57512ae) and [HyprTrack](https://github.com/wrestle-R/HyprTrack/compare/ba526f8...0e7626b).
