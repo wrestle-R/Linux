@@ -275,6 +275,30 @@ class PinTests(unittest.TestCase):
         self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
         self.assertEqual(Path(item["path"]).stat().st_mode & 0o777, 0o600)
 
+    def test_chunked_pin_validates_the_whole_utf8_stream(self):
+        prefix = b"a" * (128 * 1024 - 1)
+        for suffix, folder in [(b"\xc3\xa9", "text"), (b"\xc3", "files"), (b"ab\0", "files")]:
+            with self.subTest(suffix=suffix):
+                data = prefix + suffix
+                identifier = self.store.pin(data)
+                item = self.store.list()[0]
+                self.assertEqual(Path(item["file"]).parent.name, folder)
+                self.assertEqual(self.store.read(identifier)[0], data)
+                self.assertEqual(item["bytes"], len(data))
+
+    def test_decode_failure_does_not_publish_or_leave_partial_data(self):
+        import os
+        self.store.pin(b"original")
+        original = self.store.list()
+        decoder = Path(self.temp.name) / "cliphist"
+        decoder.write_text("#!/bin/sh\nprintf partial\nexit 1\n")
+        decoder.chmod(0o700)
+        with patch.dict(os.environ, PATH=str(decoder.parent) + os.pathsep + os.environ["PATH"]):
+            with self.assertRaises(pins.PinError):
+                self.store.pin_history("12", "12\tpartial")
+        self.assertEqual(self.store.list(), original)
+        self.assertFalse(list(self.root.glob(".pin-*")))
+
     def test_repinning_same_content_deduplicates_and_tracks_history_references(self):
         identifier = self.store.pin(b"keep this", "1\tkeep this")
         again = self.store.pin(b"keep this", "2\tkeep this")
@@ -345,7 +369,15 @@ class PinTests(unittest.TestCase):
         entry = listing.splitlines()[0]
         identifier = entry.split(b"\t")[0]
         decoded = subprocess.run(["cliphist", "-db-path", db, "decode"], input=identifier, capture_output=True, check=True).stdout
-        pin_id = self.store.pin(decoded, entry.decode())
+        original_run = subprocess.run
+        def run(argv, **kwargs):
+            if argv == ["cliphist", "decode"]:
+                argv = ["cliphist", "-db-path", db, "decode"]
+            return original_run(argv, **kwargs)
+
+        with patch.object(pins.subprocess, "run", side_effect=run):
+            pin_id = self.store.pin_history(identifier.decode(), entry.decode())
+        self.assertEqual(decoded, data)
         subprocess.run(["cliphist", "-db-path", db, "wipe"], capture_output=True, check=True)
         self.assertEqual(self.store.read(pin_id)[0], data)
         item = self.store.list()[0]

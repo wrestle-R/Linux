@@ -126,24 +126,75 @@ class PinStore:
             return self.load(include_paths=True)
 
     def pin(self, data, source_entry=""):
+        return self._stage_pin(lambda stream: stream.write(data), source_entry)
+
+    def pin_history(self, identifier, source_entry):
+        if not re.fullmatch(r"[0-9]+", identifier):
+            raise PinError("Invalid history item.")
+
+        def decode(stream):
+            try:
+                subprocess.run(["cliphist", "decode"], input=identifier.encode(), stdout=stream,
+                               stderr=subprocess.DEVNULL, timeout=10, check=True)
+            except (OSError, subprocess.SubprocessError) as error:
+                raise PinError("Could not pin this history item. It may have been removed.") from error
+
+        return self._stage_pin(decode, source_entry)
+
+    def _stage_pin(self, write, source_entry):
+        import tempfile
+
+        # Write once on the destination filesystem. Don't block readers during
+        # decoding, and never publish incomplete output from a failed decoder.
+        with self.locked(write=True):
+            fd, name = tempfile.mkstemp(prefix=".pin-", dir=self.root)
+        try:
+            with os.fdopen(fd, "w+b") as stream:
+                write(stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+                stream.seek(0)
+                return self._commit_pin(stream, Path(name), source_entry)
+        finally:
+            Path(name).unlink(missing_ok=True)
+
+    def _commit_pin(self, stream, staged, source_entry):
+        import codecs
         import hashlib
         from datetime import datetime, timezone
-        digest = hashlib.sha256(data).hexdigest()
+
         try:
-            mime = subprocess.run(["file", "--brief", "--mime-type", "-"], input=data,
+            mime = subprocess.run(["file", "--brief", "--mime-type", "-"], stdin=stream,
                                   capture_output=True, timeout=10, check=True).stdout.decode().strip()
         except (OSError, subprocess.SubprocessError, UnicodeError):
             mime = "application/octet-stream"
-        text = None
-        if not mime.startswith("image/") and b"\0" not in data:
-            try:
-                text = data.decode("utf-8")
-                mime = "text/plain;charset=utf-8"
-            except UnicodeError:
-                pass
+        stream.seek(0)
+        hasher = hashlib.sha256()
+        length = 0
+        decoder = codecs.getincrementaldecoder("utf-8")()
+        text = None if mime.startswith("image/") else ""
+        while True:
+            chunk = stream.read(128 * 1024)
+            hasher.update(chunk)
+            length += len(chunk)
+            if text is not None:
+                if b"\0" in chunk:
+                    text = None
+                else:
+                    try:
+                        # Validate the entire stream, retaining only the preview.
+                        part = decoder.decode(chunk, final=not chunk)
+                        text += part[:300 - len(text)]
+                    except UnicodeDecodeError:
+                        text = None
+            if not chunk:
+                break
+        digest = hasher.hexdigest()
+        if text is not None:
+            mime = "text/plain;charset=utf-8"
         category = "images" if mime.startswith("image/") else ("text" if text is not None else "files")
         extension = EXTENSIONS.get(mime, ".txt" if text is not None else ".bin")
-        preview = " ".join(text[:300].split())[:120] if text is not None else f"{mime} · {len(data):,} bytes"
+        preview = " ".join(text[:300].split())[:120] if text is not None else f"{mime} · {length:,} bytes"
         with self.locked(write=True):
             items = self.load()
             existing = next((item for item in items if item["id"] == digest), None)
@@ -151,14 +202,14 @@ class PinStore:
                 if source_entry and source_entry not in existing["sources"]:
                     existing["sources"] = (existing["sources"] + [source_entry])[-32:]
                 # Re-pinning can repair a missing content file without losing the pin.
-                atomic_write(self.content_path(existing), data)
+                os.replace(staged, self.content_path(existing))
             else:
                 directory = self.root / category
                 directory.mkdir(exist_ok=True, mode=0o700)
                 relative = f"{category}/{digest}{extension}"
-                atomic_write(self.root / relative, data)
+                os.replace(staged, self.content_path({"id": digest, "file": relative}))
                 items.insert(0, {"id": digest, "file": relative, "mime": mime,
-                                 "preview": preview or "Empty text", "bytes": len(data),
+                                 "preview": preview or "Empty text", "bytes": length,
                                  "created_at": datetime.now(timezone.utc).isoformat(),
                                  "sources": [source_entry] if source_entry else []})
             self.save(items)
@@ -235,14 +286,7 @@ def main():
             print(json.dumps(store.match_history(sys.stdin.read().splitlines()), ensure_ascii=False))
             return 0
         if command == "pin":
-            if not re.fullmatch(r"[0-9]+", identifier):
-                raise PinError("Invalid history item.")
-            try:
-                data = subprocess.run(["cliphist", "decode"], input=identifier.encode(),
-                                      capture_output=True, timeout=10, check=True).stdout
-            except (OSError, subprocess.SubprocessError) as error:
-                raise PinError("Could not pin this history item. It may have been removed.") from error
-            store.pin(data, sys.stdin.read())
+            store.pin_history(identifier, sys.stdin.read())
         elif command == "unpin":
             store.unpin(identifier)
         elif command in ("read", "copy"):
