@@ -79,6 +79,7 @@ Rectangle {
 
     StyledImage {
         id: image
+        cache: false
         showPlaceholder: true
         placeholderState: decodeImageProcess.running ? "loading" : root.decodeFailed ? "failure" : ""
         anchors.fill: parent
