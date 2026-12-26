@@ -83,3 +83,22 @@ Changes are in [HyprTrack](https://github.com/wrestle-R/HyprTrack/commit/63a304a
 **Lid watcher.** A 30-second paired measurement on a stationary closed lid compared the running watcher with a separate process using the same sensor and a pipe in place of the logind inhibitor. Proportional RAM fell from 17.2 to 5.5 MiB, voluntary context switches from 120 to 30 and read calls from 120 to 30. The watcher keeps the inhibitor descriptor while replacing its interpreter after setup. A dedicated ACPI lid switch wakes it on changes. A missed event can take up to two seconds to catch. Without a dedicated switch it keeps the original half-second polling. Simulations covered transitions, sensor fallback and descriptor lifetime. The active watcher was left in place while locked. The updated helper starts with the next shell session. Physical open and close transitions remain untested.
 
 **HyprTrack.** In a replay of 600 one-second checks with stable interfaces, full interface scans fell from 600 to 20. Seven batches gave median CPU times of 456 ms and 11 ms for those checks alone. The collector checks for kernel link events every second and rescans at least every 30 seconds. If the event socket fails, the original one-second scan resumes. This saves a small amount of background work. The separate NetHogs capture engine and its reporting interval are unchanged.
+
+## HyprTrack follow-up, 27 December 2026
+
+The window tracker now sleeps until a compositor event, shutdown or the next 15-second checkpoint. In an isolated trial with a quiet socket, voluntary context switches fell from 16 to 1 in 16.1 seconds. Both versions saved the checkpoint and closed the interval on SIGTERM. The network worker and NetHogs run at nice 4 while the window tracker stays at nice 0. Under CPU contention the desktop gets priority and network processing may lag. This scheduling change does not cap CPU consumption.
+
+| Synthetic workload | Previous | Updated |
+| --- | ---: | ---: |
+| CPU per repeat report, 300 rows, 15 changing | 1.04 ms | 0.44 ms |
+| CPU per repeat report, 12,000 rows, 20 changing | 33.5 ms | 16.4 ms |
+| Anonymous memory after the 12,000-row replay | 15.5 MiB | 12.3 MiB |
+| CPU per repeat report, 4,096 rows, all changing | 17.4 ms | 10.8 ms |
+| CPU for archiving 3,000 expired records | 43.7 ms | 30.0 ms |
+| Offline status writes over two minutes | 24 | 2 |
+
+The network replay used five alternating launches per build and 12 frames per launch. Times include synthetic line construction and exclude the first frame and the separate NetHogs process. The 300-row replay saved under 0.1 MiB. The larger memory saving is a stress result. The collector retains the previous frame for comparison and caches up to 128 short executable names. A separate 1,000-frame comparison matched all pending totals across 349,563 rows, including malformed lines, resets and process churn.
+
+History cleanup used seven paired temporary databases with 45,500 activity intervals and 101,500 coverage rows. The 30-day retention rule and totals were unchanged. The offline status timestamp now refreshes once per minute while disconnected. Reconnect checks still run every five seconds.
+
+[Collector changes](https://github.com/wrestle-R/HyprTrack/compare/0b33920...2f87772)
