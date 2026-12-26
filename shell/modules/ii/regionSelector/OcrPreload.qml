@@ -34,7 +34,7 @@ Scope {
         return true;
     }
 
-    Timer { id: expiry; interval: 30000; onTriggered: root.cancel() }
+    Timer { id: expiry; interval: 8000; onTriggered: root.cancel() }
     Process {
         id: worker
         property bool startedOk: false
