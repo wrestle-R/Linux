@@ -375,7 +375,9 @@ Singleton {
         const appResultObjects = AppSearch.fuzzyQuery(
             StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app)
         ).map(entry => root.resultForApp(entry));
-        const commandResultObject = resultComp.createObject(null, {
+        const prefixes = Config.options.search.prefix;
+        const defaults = prefixes.showDefaultActionsWithoutPrefix;
+        const commandResultObject = (defaults || root.query.startsWith(prefixes.shellCommand)) && resultComp.createObject(null, {
             name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.shellCommand).replace("file://", ""),
             verb: Translation.tr("Run"),
             type: Translation.tr("Command"),
@@ -391,7 +393,7 @@ Singleton {
                 Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${cleanedCommand}'` : cleanedCommand]);
             }
         });
-        const webSearchResultObject = resultComp.createObject(null, {
+        const webSearchResultObject = (defaults || root.query.startsWith(prefixes.webSearch)) && resultComp.createObject(null, {
             name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch),
             verb: Translation.tr("Search"),
             type: Translation.tr("Web search"),
