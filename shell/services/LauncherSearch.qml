@@ -330,6 +330,38 @@ Singleton {
         }
     }
 
+    readonly property LauncherSearchResult commandResultObject: LauncherSearchResult {
+        name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.shellCommand).replace("file://", "")
+        verb: Translation.tr("Run")
+        type: Translation.tr("Command")
+        fontType: LauncherSearchResult.FontType.Monospace
+        iconName: 'terminal'
+        iconType: LauncherSearchResult.IconType.Material
+        execute: () => {
+            let cleanedCommand = root.query.replace("file://", "");
+            cleanedCommand = StringUtils.cleanPrefix(cleanedCommand, Config.options.search.prefix.shellCommand);
+            if (cleanedCommand.startsWith(Config.options.search.prefix.shellCommand)) {
+                cleanedCommand = cleanedCommand.slice(Config.options.search.prefix.shellCommand.length);
+            }
+            Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${cleanedCommand}'` : cleanedCommand]);
+        }
+    }
+    readonly property LauncherSearchResult webSearchResultObject: LauncherSearchResult {
+        name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch)
+        verb: Translation.tr("Search")
+        type: Translation.tr("Web search")
+        iconName: 'travel_explore'
+        iconType: LauncherSearchResult.IconType.Material
+        execute: () => {
+            let query = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch);
+            let url = Config.options.search.engineBaseUrl + query;
+            for (let site of Config.options.search.excludedSites) {
+                url += ` -site:${site}`;
+            }
+            Qt.openUrlExternally(url);
+        }
+    }
+
     property var results: {
         // Search results are handled here
         ////////////////// Skip? //////////////////
@@ -377,38 +409,9 @@ Singleton {
         ).map(entry => root.resultForApp(entry));
         const prefixes = Config.options.search.prefix;
         const defaults = prefixes.showDefaultActionsWithoutPrefix;
-        const commandResultObject = (defaults || root.query.startsWith(prefixes.shellCommand)) && resultComp.createObject(null, {
-            name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.shellCommand).replace("file://", ""),
-            verb: Translation.tr("Run"),
-            type: Translation.tr("Command"),
-            fontType: LauncherSearchResult.FontType.Monospace,
-            iconName: 'terminal',
-            iconType: LauncherSearchResult.IconType.Material,
-            execute: () => {
-                let cleanedCommand = root.query.replace("file://", "");
-                cleanedCommand = StringUtils.cleanPrefix(cleanedCommand, Config.options.search.prefix.shellCommand);
-                if (cleanedCommand.startsWith(Config.options.search.prefix.shellCommand)) {
-                    cleanedCommand = cleanedCommand.slice(Config.options.search.prefix.shellCommand.length);
-                }
-                Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${cleanedCommand}'` : cleanedCommand]);
-            }
-        });
-        const webSearchResultObject = (defaults || root.query.startsWith(prefixes.webSearch)) && resultComp.createObject(null, {
-            name: StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch),
-            verb: Translation.tr("Search"),
-            type: Translation.tr("Web search"),
-            iconName: 'travel_explore',
-            iconType: LauncherSearchResult.IconType.Material,
-            execute: () => {
-                let query = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch);
-                let url = Config.options.search.engineBaseUrl + query;
-                for (let site of Config.options.search.excludedSites) {
-                    url += ` -site:${site}`;
-                }
-                Qt.openUrlExternally(url);
-            }
-        });
-        const launcherActionObjects = root.allActions.map(action => {
+        const actionPrefix = prefixes.action;
+        const mayMatchAction = root.query.startsWith(actionPrefix) || actionPrefix.startsWith(root.query);
+        const launcherActionObjects = !mayMatchAction ? [] : root.allActions.map(action => {
             const actionString = `${Config.options.search.prefix.action}${action.action}`;
             if (actionString.startsWith(root.query) || root.query.startsWith(actionString)) {
                 return resultComp.createObject(null, {
@@ -446,7 +449,7 @@ Singleton {
         result = result.concat(launcherActionObjects);
 
         /// Math result, command, web search ///
-        if (Config.options.search.prefix.showDefaultActionsWithoutPrefix) {
+        if (defaults) {
             if (!startsWithShellCommandPrefix)
                 result.push(commandResultObject);
             if (!startsWithNumber && !startsWithMathPrefix)
