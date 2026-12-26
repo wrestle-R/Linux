@@ -141,3 +141,36 @@ The installed Python environment lacks GnomeDesktop 4.0, so this machine uses th
 Seven alternating pairs of warm scans of 16 synthetic files used a median 202 ms of CPU before and 16 ms after. Elapsed time went from 190 to 16 ms. At 150 files the CPU medians were 1,600 and 13 ms. These are separate runs under variable load. Five pairs with an empty cache and 16 copies of the same image used 491 and 325 ms of CPU, and a sampled output had identical decoded pixels. The helper exits when the scan finishes. This saves work when opening the picker and has no idle RAM effect.
 
 Run `python3 check_thumbnails.py` for dimensions, repeat visits, cache paths, filenames, aliases, broken inputs and retries. The helper now requires Perl with Digest::MD5, File::Temp, File::Spec and File::Path. The comparison concerns the batch fallback only.
+
+## Wi-Fi service and sidebar, 27 December
+
+Internet Swap's user service can run the same Rust daemon without the Tauri window libraries. The desktop launcher keeps the graphical build. The service asks NetworkManager for the current connection, saved profiles and adapter through D-Bus. It falls back to the existing commands for missing objects, unavailable services and ambiguous adapter selection. The visible access point scan, health probes and speed tests retain their existing schedules.
+
+| Read-only operation | Previous CPU | Revised CPU |
+| --- | ---: | ---: |
+| Active connection | 38.3 ms | 2.8 ms |
+| Saved Wi-Fi profiles | 50.5 ms | 7.3 ms |
+| Single Wi-Fi adapter | 38.7 ms | 3.7 ms |
+
+These are medians from 15 alternating pairs per lookup. The active UUID, all 23 saved Wi-Fi profile identifiers and names, and the selected adapter matched on every pair. Times include the lookup program and its children. They exclude work inside NetworkManager and the bus broker. The revised profile lookup reads public settings for non-Wi-Fi profiles too, which may cost more on hosts with many virtual connections.
+
+### Service memory
+
+Five alternating pairs of new processes on simulated networks measured median proportional resident memory of 22.51 MiB with the installed desktop binary and 1.30 MiB with the headless service. The private dirty pages were 8.45 and 1.25 MiB. These fresh starts have different memory sharing and swap conditions from a long-running desktop.
+
+Before replacement, the live service had 1,962 KiB PSS in RAM and 8,300 KiB proportional swap. The replacement had 1,483 KiB PSS and no swap in a follow-up sample. This is a point-in-time comparison. Swap counts represent logical pages and do not directly measure physical RAM savings.
+
+The final isolated outage trial probed at 15.04 seconds and switched at 20.46 seconds. An initial live upgrade rolled back because visible networks differed across two scans. The cause was not established. Both builds then produced identical results on 12 paired replays with shared scan input, including a change in the number of visible access points. The final upgrade matched each running service to its own scan, preserved the active adapter and connection, retained saved measurements for other networks, and left the launcher and automatic switching setting unchanged.
+
+[Internet Swap changes](https://github.com/wrestle-R/Internet-swap/compare/baaf3be...902a787)
+
+### Sidebar helpers
+
+| First update with the sidebar open | Previous CPU | Revised CPU | Previous PSS | Revised PSS |
+| --- | ---: | ---: | ---: | ---: |
+| Internet Swap | 65.7 ms | 40.1 ms | 8.29 MiB | 6.04 MiB |
+| Spotify with player closed | 88.3 ms | 47.4 ms | 10.78 MiB | 6.36 MiB |
+
+Each comparison used 15 alternating pairs. The Wi-Fi helper read the live service without sending commands to change the connection. The Spotify test used an empty private runtime directory. Both watchers already stop when the sidebar closes. These savings apply while it is open. The desktop's local Spotify window detection remains in place.
+
+[Sidebar changes](https://github.com/wrestle-R/Linux/commit/3c8d80c)
