@@ -94,12 +94,13 @@ Singleton {
             LANG: "C",
             LC_ALL: "C"
         })
-        command: ["bash", "-c", "lscpu | grep 'CPU max MHz' | awk '{print $4}'"]
+        command: ["lscpu"]
         running: true
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {
-                root.maxAvailableCpuString = (parseFloat(outputCollector.text) / 1000).toFixed(0) + " GHz"
+                const mhz = outputCollector.text.match(/^CPU max MHz:\s*([\d.]+)/m);
+                if (mhz) root.maxAvailableCpuString = (Number(mhz[1]) / 1000).toFixed(0) + " GHz"
             }
         }
     }
