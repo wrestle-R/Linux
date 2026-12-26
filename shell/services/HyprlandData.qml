@@ -37,6 +37,12 @@ Singleton {
         onTriggered: root.updateAll()
     }
 
+    Timer {
+        id: titleRefresh
+        interval: 120
+        onTriggered: root.updateAll()
+    }
+
     // Convenient stuff
 
     function toplevelsForWorkspace(workspace) {
@@ -60,6 +66,7 @@ Singleton {
     }
 
     function updateAll() {
+        titleRefresh.stop();
         if (batch.running) pending = true;
         else batch.running = true;
     }
@@ -77,6 +84,10 @@ Singleton {
 
         function onRawEvent(event) {
             if (["openlayer", "closelayer", "screencast", "screencastv2", "activelayout", "submap"].includes(event.name)) return;
+            if (event.name === "windowtitle" || event.name === "windowtitlev2") {
+                if (!titleRefresh.running && !refreshFrame.running) titleRefresh.start();
+                return;
+            }
             if (!refreshFrame.running) refreshFrame.start()
         }
     }
