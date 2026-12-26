@@ -25,7 +25,9 @@ usage() {
 
 md5() {
     # Calculate md5 hash of the file's absolute path
-    echo -n "$1" | md5sum | awk '{print $1}'
+    local digest
+    digest=$(printf %s "$1" | md5sum) || return 1
+    printf %s "${digest%% *}"
 }
 
 urlencode() {
@@ -60,7 +62,6 @@ generate_thumbnail() {
     local hash
     hash="$(md5 "$uri")"
     local out="$CACHE_DIR/$hash.png"
-    mkdir -p "$CACHE_DIR"
     if [ -f "$out" ]; then
         return
     fi
@@ -102,6 +103,7 @@ if [ -z "$MODE" ] || [ -z "$TARGET" ]; then
     usage
 fi
 
+mkdir -p "$CACHE_DIR"
 case "$MODE" in
     file)
         if [ ! -f "$TARGET" ]; then
