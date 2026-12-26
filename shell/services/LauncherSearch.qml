@@ -146,8 +146,18 @@ Singleton {
     }
 
     onLauncherOpenChanged: {
-        if (!launcherOpen) cancelCalculation();
-        else if (query) scheduleCalculation();
+        if (!launcherOpen) {
+            cancelCalculation();
+            releaseRows.restart();
+        } else {
+            releaseRows.stop();
+            if (query) scheduleCalculation();
+        }
+    }
+    Timer {
+        id: releaseRows
+        interval: 30000
+        onTriggered: root.appRows.clear()
     }
     onQueryChanged: {
         cancelCalculation();
