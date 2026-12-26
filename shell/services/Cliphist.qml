@@ -346,10 +346,11 @@ Singleton {
 
     function superpaste(count, isImage = false) {
         // Find entries
-        const targetEntries = entries.filter(entry => {
-            if (!isImage) return true;
-            return entryIsImage(entry);
-        }).slice(0, count)
+        const targetEntries = [];
+        for (const entry of entries) {
+            if (targetEntries.length >= count) break;
+            if (!isImage || entryIsImage(entry)) targetEntries.push(entry);
+        }
         root.pasteEntries(targetEntries.reverse(), root.picker);
     }
 
