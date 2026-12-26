@@ -134,14 +134,16 @@ Singleton {
     }
 
     // Thumbnail generation
+    property bool useFallback: false
     function generateThumbnail(size: string) {
         if (!["normal", "large", "x-large", "xx-large"].includes(size)) throw new Error("Invalid thumbnail size");
         thumbgenProc.directory = root.directory
         thumbgenProc.running = false
-        thumbgenProc.command = [
-            "bash", "-c",
-            `${thumbgenScriptPath} --size ${size} --machine_progress -d ${FileUtils.trimFileProtocol(root.directory)} || ${generateThumbnailsMagickScriptPath} --size ${size} -d ${FileUtils.trimFileProtocol(root.directory)}`,
-        ]
+        const path = FileUtils.trimFileProtocol(root.directory);
+        thumbgenProc.command = useFallback
+            ? [generateThumbnailsMagickScriptPath, "--size", size, "-d", path]
+            : ["bash", "-c", '"$1" --size "$3" --machine_progress -d "$4" || { echo USING_FALLBACK; exec "$2" --size "$3" -d "$4"; }',
+               "thumbnail", thumbgenScriptPath, generateThumbnailsMagickScriptPath, size, path]
         // console.log("[Wallpapers] Updating thumbnails with command ", thumbgenProc.command.join(" "))
         root.thumbnailGenerationProgress = 0
         thumbgenProc.running = true
@@ -151,7 +153,7 @@ Singleton {
         property string directory
         stdout: SplitParser {
             onRead: data => {
-                // print("thumb gen proc:", data)
+                if (data === "USING_FALLBACK") root.useFallback = true;
                 let match = data.match(/PROGRESS (\d+)\/(\d+)/)
                 if (match) {
                     const completed = parseInt(match[1])
