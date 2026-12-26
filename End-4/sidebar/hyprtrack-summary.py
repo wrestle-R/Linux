@@ -47,13 +47,22 @@ def summarize(database, now=None):
         # Read timestamps only, never app names, window titles or browser URLs.
         # julianday also handles offset-equivalent RFC3339 timestamps correctly.
         end_expression = f"COALESCE({end_column}, {seen_column}, datetime(sampled_at, '+1 minute'))"
+        # Use the collector's end-time index to discard older closed sessions.
+        # Leave a margin for UTC offsets and keep all open/legacy rows. The
+        # exact overlap check below still decides which timestamps count.
+        earliest = (start - timedelta(days=2)).date().isoformat()
         query = f"""SELECT sampled_at, {end_column}, {seen_column}
                     FROM activity_samples
-                    WHERE julianday(sampled_at) <= julianday(?)
+                    WHERE ({end_column} IS NULL OR {end_column} >= ?)
+                      AND julianday(sampled_at) <= julianday(?)
                       AND julianday({end_expression}) >= julianday(?)"""
-        for sampled, ended, seen in connection.execute(query, (now.isoformat(), start.isoformat())):
-            sample_start = parse_timestamp(sampled)
+        previous_end = sample_end = None
+        for sampled, ended, seen in connection.execute(query, (earliest, now.isoformat(), start.isoformat())):
+            # A focus change closes one interval and opens the next at the same instant.
+            sample_start = (sample_end if sample_end is not None and sampled == previous_end
+                            else parse_timestamp(sampled))
             sample_end = parse_timestamp(ended or seen) if ended or seen else sample_start + minute
+            previous_end = ended or seen
             checkpoint = parse_timestamp(seen) if seen and ended and seen != ended else (
                 sample_end if ended or seen else sample_start)
             if latest is None or checkpoint > latest:
@@ -167,18 +176,21 @@ def main():
     if sys.argv[1:] == ["--watch-speed"]:
         return watch_speed()
 
-    import argparse
     from pathlib import Path
     import sqlite3
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=Path.home() / ".local/bin/hyprtrack/collector/hyprtrack.db")
-    parser.add_argument("--watch-speed", action="store_true", help="Passively sample local byte counters once per second")
-    args = parser.parse_args()
-    if args.watch_speed:
-        return watch_speed()
+    database = Path.home() / ".local/bin/hyprtrack/collector/hyprtrack.db"
+    if len(sys.argv) > 1:
+        import argparse
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--database", type=Path, default=database)
+        parser.add_argument("--watch-speed", action="store_true", help="Passively sample local byte counters once per second")
+        args = parser.parse_args()
+        if args.watch_speed:
+            return watch_speed()
+        database = args.database
     try:
-        result = summarize(args.database)
+        result = summarize(database)
     except (OSError, sqlite3.Error, ValueError, TypeError, OverflowError):
         # Keep private paths and database contents out of shell notifications/logs.
         print(json.dumps({"ok": False, "message": "Usage unavailable. Check the HyprTrack database."}))

@@ -71,6 +71,24 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(sum(day["minutes"] for day in result["days"]), 60)
         self.assertEqual(result["averageMinutes"], 60)
 
+    def test_indexed_week_keeps_offsets_and_long_sessions(self):
+        self.connection.execute("CREATE INDEX by_end ON activity_samples(ended_at)")
+        # Ends at 00:15 IST, even though the recorded end date is the day before.
+        self.add("2026-09-01T12:00:00Z", "2026-10-19T06:45:00-12:00")
+        self.add("2026-10-26T10:00:00+05:30", seen="2026-10-26T10:15:00+05:30")
+        self.add("2026-10-26T10:15:00+05:30")
+        result = self.result()
+        self.assertEqual(result["days"][0]["minutes"], 15)
+        self.assertEqual(result["todayMinutes"], 16)
+        self.assertEqual(result["latestAt"], "2026-10-26T10:15:00+05:30")
+
+    def test_minute_only_schema_without_end_index(self):
+        self.connection.execute("DROP TABLE activity_samples")
+        self.connection.execute("CREATE TABLE activity_samples(sampled_at TEXT)")
+        self.connection.execute("INSERT INTO activity_samples VALUES ('2026-10-26T11:59:30+05:30')")
+        self.connection.commit()
+        self.assertEqual(self.result()["todayMinutes"], 0.5)
+
     def test_legacy_minute_fallback_and_empty_state(self):
         self.assertEqual(self.result()["averageMinutes"], 0)
         self.assertEqual(len(self.result()["days"]), 7)
