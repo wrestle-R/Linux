@@ -25,7 +25,8 @@ Singleton {
 
     // Older IPC versions occasionally miss a workspace event. Reconcile when quiet.
     Timer {
-        interval: 10000
+        id: reconcile
+        interval: 15000
         running: true
         repeat: true
         onTriggered: root.updateAll()
@@ -162,7 +163,10 @@ Singleton {
                 root.pending = false;
                 Qt.callLater(root.updateAll);
             }
-            if (code === 0) root.acceptBatch(batch.stdout.text);
+            if (code === 0) {
+                root.acceptBatch(batch.stdout.text);
+                reconcile.restart();
+            }
         }
     }
 }
