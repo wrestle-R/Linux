@@ -28,4 +28,8 @@ The running shell measured about 128 MiB resident PSS plus 159 MiB swap PSS befo
 
 Run check_cache.py, check_idle.py, check_expiry.py and check_thumbnails.py with Python 3 in this directory. The expiry test shortens the drawer timeout and uses the real eight-second OCR timeout. Run ocr_cost.py with a screen-ocr checkout path for each version and save stdout separately. Pass the two output paths to compare_ocr.py. The measurements use test images only.
 
-The [workspace report](../../PERFORMANCE.md) covers full rollback and reapplication. This local repository holds the shell sources and test scripts. The drawer and OCR sources have their own Git histories.
+## Launcher follow-up
+
+Run check_typing.py to replay 12 search edits per sequence. The two original run medians were 1.3 and 0.6 ms per sequence. With reusable command and web rows they were 0.2 and 0.4 ms. IDs, names, types and verbs matched. This measures result construction only.
+
+Run check_images.py for the synthetic image test. Loading placeholders only when needed saved roughly 0.14 MiB across 500 decorative images. This small difference may be within measurement noise. The drawer and OCR sources have separate Git histories.
