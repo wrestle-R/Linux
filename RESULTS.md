@@ -75,3 +75,11 @@ The larger savings occur during individual operations. Each row below measures p
 **History.** Seven paired runs used 5,000 each of network, coverage and activity records. All totals matched and a repeat pass had no records left to archive. The collector still keeps 30 complete days of detail plus today.
 
 Changes are in [HyprTrack](https://github.com/wrestle-R/HyprTrack/commit/63a304a), [Linux](https://github.com/wrestle-R/Linux/commit/4f80262) and [screen-ocr](https://github.com/wrestle-R/screen-ocr/commit/6c83ec2).
+
+## Idle services
+
+**Spotify recovery.** The player was closed. The watcher woke 11 times in 30 seconds and held about 1.4 MiB proportional RAM plus 8.7 MiB of swap. A transient systemd user path unit now waits for the player socket. The Python process exits when the socket disappears. Two isolated socket sessions verified activation, position saving and exit. The fallback keeps three-second polling on systems without a working user manager. An unchanged paused track no longer causes a file replacement.
+
+**Lid watcher.** A 30-second paired measurement on a stationary closed lid compared the running watcher with a separate process using the same sensor and a pipe in place of the logind inhibitor. Proportional RAM fell from 17.2 to 5.5 MiB, voluntary context switches from 120 to 30 and read calls from 120 to 30. The watcher keeps the inhibitor descriptor while replacing its interpreter after setup. A dedicated ACPI lid switch wakes it on changes. A missed event can take up to two seconds to catch. Without a dedicated switch it keeps the original half-second polling. Simulations covered transitions, sensor fallback and descriptor lifetime. The active watcher was left in place while locked. The updated helper starts with the next shell session. Physical open and close transitions remain untested.
+
+**HyprTrack.** In a replay of 600 one-second checks with stable interfaces, full interface scans fell from 600 to 20. Seven batches gave median CPU times of 456 ms and 11 ms for those checks alone. The collector checks for kernel link events every second and rescans at least every 30 seconds. If the event socket fails, the original one-second scan resumes. This saves a small amount of background work. The separate NetHogs capture engine and its reporting interval are unchanged.
