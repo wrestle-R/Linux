@@ -228,10 +228,20 @@ Singleton {
 
     // A copy only replaces the source list. Defer fuzzy indexing until
     // somebody searches and discard the old index as soon as entries change.
+    Timer {
+        id: releaseIndex
+        interval: 30000
+        onTriggered: root.historyIndex(true)
+    }
     readonly property var historyIndex: {
         const rows = root.entries;
         let prepared;
-        return () => {
+        return (release = false) => {
+            if (release) {
+                prepared = undefined;
+                return;
+            }
+            releaseIndex.restart();
             if (!prepared) prepared = rows.map(entry => ({
                 name: Fuzzy.prepare(entry.replace(/^\s*\S+\s+/, "")), entry
             }));
