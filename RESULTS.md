@@ -53,3 +53,25 @@ The network test replayed 12 synthetic reports per batch, alternating seven batc
 The live database comparison used a cutoff two minutes in the past to exclude incoming traffic. Summaries matched across nine time windows. The end-time index occupied 1.7 MiB at the time of measurement and adds some work when intervals open and close. Older databases without the index remain readable.
 
 The relevant changes are in [Linux](https://github.com/wrestle-R/Linux/compare/791f678...57512ae) and [HyprTrack](https://github.com/wrestle-R/HyprTrack/compare/ba526f8...0e7626b).
+
+## Memory follow-up
+
+The everyday saving is modest. In nine paired collector runs with 40 simulated network processes, median anonymous RAM fell from 10.2 to 8.9 MiB. With 12,000 process rows it fell from 19.2 to 16.5 MiB. Each run used a temporary database, a window interval and cumulative network reports. Restarting a collector also resets its history in memory, so the measurements compare fresh processes at the same workload.
+
+The larger savings occur during individual operations. Each row below measures peak resident memory for one process.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Pin a 32 MiB image fixture | 80.6 MiB | 20.9 MiB |
+| Pin 32 MiB of text | 84.7 MiB | 27.7 MiB |
+| OCR on the 14 bundled examples | 191.4 MiB | 157.6 MiB |
+| OCR on one 4096 × 3072 capture | 515.5 MiB | 413.2 MiB |
+| Compact 15,000 history records | 21.0 MiB | 18.5 MiB |
+
+**Clipboard.** Five runs per version used a fixture decoder, a PNG padded with zeroes and a separate text file. The helper writes to a private staging file, validates the whole stream in chunks and renames the file once complete. Each result matched the original bytes, MIME type and preview. The numbers exclude filesystem cache and the decoder process. Pinning still takes disk space equal to the saved data.
+
+**OCR.** The same 1.6-second selection delay was used for both builds. Median resident memory while waiting fell from 127.8 to 118.3 MiB on the bundled examples. Text, boxes, scores and inversion matched on all 15 images. The new launcher lets glibc return large buffers sooner. More allocations can mean extra system calls. The large example used 5.68 CPU seconds versus 5.54 in the earlier run. Timing varies under load.
+
+**History.** Seven paired runs used 5,000 each of network, coverage and activity records. All totals matched and a repeat pass had no records left to archive. The collector still keeps 30 complete days of detail plus today.
+
+Changes are in [HyprTrack](https://github.com/wrestle-R/HyprTrack/commit/63a304a), [Linux](https://github.com/wrestle-R/Linux/commit/4f80262) and [screen-ocr](https://github.com/wrestle-R/screen-ocr/commit/6c83ec2).
