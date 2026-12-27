@@ -1,0 +1,99 @@
+diff --git a/src/cui.cpp b/src/cui.cpp
+index 137bce6..8a01f71 100644
+--- a/src/cui.cpp
++++ b/src/cui.cpp
+@@ -229,7 +229,7 @@ void Line::log() {
+   if (showcommandline && m_cmdline)
+     std::cout << ' ' << m_cmdline;
+   std::cout << '/' << m_pid << '/' << m_uid << "\t" << sent_value << "\t"
+-            << recv_value << std::endl;
++            << recv_value << '\n';
+ }
+
+ int get_devlen(Line *lines[], int nproc, int rows) {
+@@ -335,6 +335,8 @@ void show_trace(Line *lines[], int nproc) {
+     delete lines[i];
+   }
+
++  std::cout.flush();
++
+   /* print the 'unknown' connections, for debugging */
+   for (auto it = unknowntcp->connections.begin();
+        it != unknowntcp->connections.end(); ++it) {
+@@ -420,7 +422,6 @@ void do_refresh() {
+     // throwing away connections that haven't received a package
+     // in the last CONNTIMEOUT seconds.
+     assert(curproc->getVal() != NULL);
+-    assert(nproc == processes->size());
+
+     float value_sent = 0, value_recv = 0;
+
+@@ -450,6 +451,9 @@ void do_refresh() {
+     n++;
+   }
+
++  // Verify the number of rows once, after the per-row bounds checks.
++  assert(n == nproc);
++
+   /* sort the accumulated lines */
+   qsort(lines, nproc, sizeof(Line *), GreatestFirst);
+
+diff --git a/src/inode2prog.cpp b/src/inode2prog.cpp
+index 8ec1f65..2beae51 100644
+--- a/src/inode2prog.cpp
++++ b/src/inode2prog.cpp
+@@ -41,14 +41,12 @@
+ #include "inode2prog.h"
+
+ extern bool bughuntmode;
++extern bool tracemode;
++extern bool showcommandline;
+
+ // Not sure, but assuming there's no more PID's than go into 64 unsigned bits..
+ const int MAX_PID_LENGTH = 20;
+
+-// Max length of filenames in /proc/<pid>/fd/*. These are numeric, so 10 digits
+-// seems like a safe assumption.
+-const int MAX_FDLINK = 10;
+-
+ /* maps from inode to program-struct */
+ std::map<unsigned long, prg_node *> inodeproc;
+
+@@ -148,6 +146,12 @@ std::string getcmdline(pid_t pid) {
+     return cmdline;
+   }
+
++  // Non-interactive traces without -l never print arguments. Keep argv[0]
++  // and its terminator. getProcess() also needs an empty argument string.
++  if (tracemode && !showcommandline && !bughuntmode) {
++    return cmdline.substr(0, cmdline.find('\0') + 1);
++  }
++
+   // join parameters, keep prgname separate, don't overwrite trailing null
+   for (size_t idx = 0; idx < (cmdline.length() - 1); idx++) {
+     if (cmdline[idx] == 0x00) {
+@@ -200,22 +204,15 @@ void get_info_for_pid(const char *pid) {
+     return;
+   }
+
++  const int fd = dirfd(dir);
+   /* walk through /proc/%s/fd/... */
+   dirent *entry;
+   while ((entry = readdir(dir))) {
+     if (entry->d_type != DT_LNK)
+       continue;
+-    // std::cout << "Looking at: " << entry->d_name << std::endl;
+-
+-    size_t fromlen = dirlen + strlen(entry->d_name) + 1;
+-    char fromname[10 + MAX_PID_LENGTH + 1 + MAX_FDLINK];
+-    snprintf(fromname, fromlen, "%s/%s", dirname, entry->d_name);
+-
+-    // std::cout << "Linking from: " << fromname << std::endl;
+-
+     int linklen = 80;
+     char linkname[linklen];
+-    int usedlen = readlink(fromname, linkname, linklen - 1);
++    int usedlen = readlinkat(fd, entry->d_name, linkname, linklen - 1);
+     if (usedlen == -1) {
+       continue;
+     }

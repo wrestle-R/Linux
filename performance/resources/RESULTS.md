@@ -263,3 +263,31 @@ Version queries approximate process startup. The local HTTPS test excludes publi
 ### Recovery
 
 Both builds ran the same scripted outage with isolated settings, real timers and simulated connection changes. After the initial pair of health checks, the next two probes ran at five-second intervals. The steady link then waited 15 seconds. Both endpoints failed twice, five seconds apart. The first candidate also failed, so each build restored the original profile before switching to the working candidate. Both retained the same measurements and enabled setting. The scheduled scan occurred at 30.54 seconds in both runs. Additional checks matched Unicode names, ignored a wired profile and confirmed the original nmcli fallback for missing or invalid Wi-Fi names. No live network was switched.
+
+## NetHogs trace experiment, 27 December
+
+[The patch](nethogs/trace.patch) targets [NetHogs 0.8.8](https://github.com/raboof/nethogs/tree/632a78846eb3cc3259dc45c59a47fa9c293a2831), the version of the private capture helper. It remains an isolated experiment. The installed helper, its permissions and the live collector are unchanged.
+
+The trace writer used to count the whole process list for every output row. It now checks the final count once, retains the per-row bounds check and flushes the process rows together. A separate driver called the normal refresh function with synthetic process lists. Every pair produced identical output, including line order and counters.
+
+| Processes per report | Original CPU | Patched CPU |
+| ---: | ---: | ---: |
+| 24 | 1.286 ms | 1.275 ms |
+| 1,300 | 4.886 ms | 2.064 ms |
+| 4,096 | 28.821 ms | 3.950 ms |
+
+These are medians of seven alternating pairs per size, including startup amortized over 40, 10 and 4 reports respectively. Small reports changed little. Large cumulative reports benefited most. This test used regular files for output and an isolated network namespace.
+
+Socket lookup now reads descriptor links relative to the open directory. Plain traces retain only the program name from each socket owner's command line. Interactive mode, debugging and explicit argument display still keep the arguments.
+
+| Four seconds of TCP connection churn | Original | Patched |
+| --- | ---: | ---: |
+| Capture CPU | 483.9 ms | 432.8 ms |
+| Highest CPU in a half-second window | 76.5 ms | 69.0 ms |
+| Anonymous resident memory | 4,824 KiB | 756 KiB |
+
+Five alternating pairs each opened 16 connections and verified 128 KiB of payload. Both builds attributed 136,608 bytes including overhead to the same synthetic owner with zero unknown bytes in every run. A sixth pair enabled argument display and verified that the fixture argument appeared only when requested. All runs completed seven refreshes. CPU uses scheduler runtime sampled every 50 ms. Memory is a snapshot after the transfer. The fixture holds 12,000 open descriptors to `/dev/null`, 2,000 Unix sockets and a 1 KiB argument to stress repeated command-line storage. The figures depend on that workload.
+
+Separate loopback checks sent 32 UDP datagrams of 800 bytes per address family. Both builds attributed 26,944 bytes on IPv4 and 27,584 bytes on IPv6 to the sender. The script below covers the report and TCP trials.
+
+To reproduce on Linux, run `bash nethogs/check.sh /path/to/nethogs` from this directory with a local upstream clone containing the linked revision. The check uses GCC, make, patch, libpcap, ncurses, Python 3, iproute2, unprivileged user namespaces and a file limit above 14,100. It builds in a temporary directory, creates private loopback traffic and installs nothing. The patch follows NetHogs' GPL-2.0-or-later license.
