@@ -1,0 +1,55 @@
+diff --git a/src/cui.cpp b/src/cui.cpp
+--- a/src/cui.cpp
++++ b/src/cui.cpp
+@@ -91,6 +91,8 @@
+   void show(int row, unsigned int proglen, unsigned int devlen);
+   void log();
+
++  // Preserve exact cumulative byte counts for the trace consumer.
++  u_int64_t sent_bytes = 0, recv_bytes = 0;
+   double sent_value;
+   double recv_value;
+   const char *devicename;
+@@ -228,8 +230,11 @@
+   std::cout << m_name;
+   if (showcommandline && m_cmdline)
+     std::cout << ' ' << m_cmdline;
+-  std::cout << '/' << m_pid << '/' << m_uid << "\t" << sent_value << "\t"
+-            << recv_value << '\n';
++  std::cout << '/' << m_pid << '/' << m_uid << "\t";
++  if (viewMode == VIEWMODE_TOTAL_B)
++    std::cout << sent_bytes << "\t" << recv_bytes << '\n';
++  else
++    std::cout << sent_value << "\t" << recv_value << '\n';
+ }
+
+ int get_devlen(Line *lines[], int nproc, int rows) {
+@@ -424,6 +429,7 @@
+     assert(curproc->getVal() != NULL);
+
+     float value_sent = 0, value_recv = 0;
++    u_int64_t sent_bytes = 0, recv_bytes = 0;
+
+     if (viewMode == VIEWMODE_KBPS) {
+       curproc->getVal()->getkbps(&value_recv, &value_sent);
+@@ -436,7 +442,10 @@
+     } else if (viewMode == VIEWMODE_TOTAL_MB) {
+       curproc->getVal()->gettotalmb(&value_recv, &value_sent);
+     } else if (viewMode == VIEWMODE_TOTAL_B) {
+-      curproc->getVal()->gettotalb(&value_recv, &value_sent);
++      curproc->getVal()->gettotal(&recv_bytes, &sent_bytes);
++      // Keep the original display and sort keys.
++      value_recv = recv_bytes;
++      value_sent = sent_bytes;
+     } else {
+       forceExit(false, "Invalid viewMode: %d", viewMode);
+     }
+@@ -447,6 +456,8 @@
+     lines[n] = new Line(curproc->getVal()->name, curproc->getVal()->cmdline,
+                         value_recv, value_sent, curproc->getVal()->pid, uid,
+                         curproc->getVal()->devicename);
++    lines[n]->sent_bytes = sent_bytes;
++    lines[n]->recv_bytes = recv_bytes;
+     curproc = curproc->next;
+     n++;
+   }

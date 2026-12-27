@@ -97,8 +97,7 @@ diff --git a/src/process.cpp b/src/process.cpp
 diff --git a/src/process.h b/src/process.h
 --- a/src/process.h
 +++ b/src/process.h
-@@ -137,5 +137,6 @@
-   Process *val;
+@@ -138,4 +138,5 @@
  };
 
 +// Takes ownership of the new connection. A duplicate may be folded immediately.

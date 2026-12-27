@@ -266,7 +266,7 @@ Both builds ran the same scripted outage with isolated settings, real timers and
 
 ## NetHogs trace experiment, 27 December
 
-[The patch](nethogs/trace.patch) targets [NetHogs 0.8.8](https://github.com/raboof/nethogs/tree/632a78846eb3cc3259dc45c59a47fa9c293a2831), the version of the private capture helper. It remains an isolated experiment. The installed helper, its permissions and the live collector are unchanged.
+[The patch](nethogs/trace.patch) targets [NetHogs 0.8.8](https://github.com/raboof/nethogs/tree/632a78846eb3cc3259dc45c59a47fa9c293a2831), the version of the private capture helper. The first tests ran in isolation. The [later installation](#hyprtrack-capture-and-adapter-changes-27-december) also includes exact byte counters and the address correction.
 
 The trace writer used to count the whole process list for every output row. It now checks the final count once, retains the per-row bounds check and flushes the process rows together. A separate driver called the normal refresh function with synthetic process lists. Every pair produced identical output, including line order and counters.
 
@@ -333,3 +333,28 @@ The four read-only sidebar commands now use Python's `-S` option. They need only
 Each row gives medians of 15 alternating pairs after warmup on one logical CPU. Each process ran separately. The summary read 1,000 synthetic intervals. The speed reader sampled local counters. The two socket clients used an empty runtime directory to test unavailable services. First responses matched in every pair. Watcher memory was sampled after the first response, followed by termination. CPU includes process exit. A second series measured 26.51 and 21.92 ms for the weekly summary. These figures describe helper launches, not the time to render the whole sidebar.
 
 An isolated Quickshell session opened, closed and reopened the three components with simulated Wi-Fi and playback services. Both opens returned seven usage days, a ready speed sample, the expected network and the expected track. The rebuild packages also include the earlier directory initialization and Spotify window detection changes.
+
+## HyprTrack capture and adapter changes, 27 December
+
+The private build identifies itself as `0.8.8-hyprtrack.1`. It includes the two trace patches above, [correct local address formatting](nethogs/addresses.patch) and [integer byte output](nethogs/bytes.patch). The previous IPv6 code passed the address of a pointer instead of the IPv6 address itself. The IPv4 output buffer also needed room for the terminating byte at maximum length. AddressSanitizer and UndefinedBehaviorSanitizer passed the synthetic traffic scenarios after the fix, with leak detection disabled.
+
+At cumulative totals just above 16 GiB sent and 8 GiB received, adding 80 and 160 bytes produced displayed changes of 0 and 10,000 bytes with the old six-digit output. The new byte trace prints the two exact 64-bit counters. Rate units and the original sort keys stay unchanged.
+
+[HyprTrack](https://github.com/wrestle-R/HyprTrack/commit/709966f18e67e439b6121ca01cb96ffb9f37bdd4) now starts a replacement capture after an adapter change as soon as the old helper closes and its completed frames flush. It also checks the adapter set when the pipe closes first. A failure on unchanged interfaces still has a ten-second retry delay. The worker never fills historical gaps with invented coverage.
+
+Two runs with the final binary and a temporary database reproduced the handoff in 0.226 and 0.195 seconds. The test changes the reported interface list in a private namespace and measures time to launch the new process, excluding time to its first report. The real worker captured 16,384 loopback datagrams before the change and 17 after. SQLite held exactly 13,809,642 sent bytes including overhead and zero unattributed bytes. The simulated interface change does not measure physical USB or Wi-Fi reconnection time.
+
+The final build kept the 8 KiB median increase in anonymous RAM on both UDP loopback tests. The 86,400-second callback replay used 57.13 ms CPU for UDP and 18.61 ms for TCP, compared with 379.31 and 31.18 ms for the first trace patch alone. The separate TCP capture test used 376.29 ms compared with 415.75 ms for the baseline. All six pairs attributed 136,608 bytes to the fixture.
+
+Two freshly launched helpers watched the same physical interface for 40 seconds after two seconds of warmup. The original consumed 636.25 ms of CPU, the replacement 580.62 ms. The busiest 500 ms windows used 84.24 and 75.94 ms respectively. Both emitted 43 refresh markers across the full run. Anonymous RAM at the end was 1,072 and 736 KiB respectively. This was one paired trial with variable traffic. It does not establish long-term savings.
+
+The installed private helper now uses the tested binary. The distribution executable stays untouched. The current collector also [ignores stale focus on a locked start](https://github.com/wrestle-R/HyprTrack/commit/f0dd712f9dedfb541aa7f98166661a63bc416e8c) while the network worker continues. Both collector changes are on main. Older desktop packages can restore their bundled Python scripts on launch, which affects the next collector start.
+
+To repeat from this directory, use a local NetHogs clone with the pinned commit and a HyprTrack checkout with the reconnect fix. Choose an unused output path. Both scripts run unprivileged. Neither installs a helper or assigns capabilities.
+
+```sh
+bash nethogs/check.sh /path/to/nethogs ./tested-nethogs
+unshare -Urnpf --mount-proc python3 nethogs/check_collector.py /path/to/HyprTrack/collector ./tested-nethogs
+```
+
+The script applies the address correction to every comparison build and uses the same compiler hardening flags throughout. The normal HyprTrack network setup still installs the distribution build. Running it again replaces this local build.

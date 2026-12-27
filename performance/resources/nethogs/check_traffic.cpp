@@ -76,6 +76,10 @@ int main(int argc, char **argv) {
   in6_addr addr;
   inet_pton(AF_INET6, "2001:db8::1", &addr);
   local_addrs = new local_addr(&addr, new local_addr(inet_addr("192.0.2.1")));
+  local_addr fullIPv4(inet_addr("192.168.100.101"));
+  if (std::string(fullIPv4.string) != "192.168.100.101" ||
+      std::string(local_addrs->string) != "2001:db8::1") return 1;
+  free(fullIPv4.string);
   prg_node a{1, 41001, std::string("first\0", 6)};
   prg_node b{2, 41002, std::string("second\0", 7)};
   inodeproc[1] = &a;

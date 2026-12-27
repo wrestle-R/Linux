@@ -9,7 +9,7 @@ import sys
 import time
 
 
-def capture(binary, family, count):
+def capture(binary, family, count, exact):
     if os.getpid() != 1 or socket.if_nameindex() != [(1, "lo")]:
         raise RuntimeError("Expected a private PID and network namespace")
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
@@ -53,7 +53,7 @@ def capture(binary, family, count):
         totals = sorted((name.rsplit("/", 2)[-2], tx, rx)
                         for name, tx, rx in (line.split("\t") for line in output[-1].splitlines()
                                              if "\t" in line))
-        expected = format(count * (len(payload) + overhead), ".6g")
+        expected = format(count * (len(payload) + overhead), "d" if exact else ".6g")
         if totals != [("0", "0", "0"), ("0", "0", "0"), ("1", expected, "0")]:
             raise RuntimeError(totals)
         print(json.dumps([family, count, totals, start, end, end-start]))
@@ -87,7 +87,7 @@ def loopback(before, after):
             for binary in ((before, after) if pair % 2 == 0 else (after, before)):
                 output = subprocess.check_output([
                     "unshare", "-Urnpf", "--mount-proc", sys.executable, __file__,
-                    "capture", binary, family, "16384",
+                    "capture", binary, family, "16384", "exact" if binary == after else "legacy",
                 ], timeout=12)
                 row = json.loads(output)
                 print(binary, row, flush=True)
@@ -99,7 +99,7 @@ def loopback(before, after):
 
 if __name__ == "__main__":
     if sys.argv[1] == "capture":
-        capture(sys.argv[2], sys.argv[3], int(sys.argv[4]))
+        capture(sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5] == "exact")
     elif sys.argv[1] == "loopback":
         loopback(*sys.argv[2:])
     elif sys.argv[1] == "replay":
