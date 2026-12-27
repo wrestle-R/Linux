@@ -1,0 +1,106 @@
+diff --git a/src/connection.cpp b/src/connection.cpp
+--- a/src/connection.cpp
++++ b/src/connection.cpp
+@@ -78,8 +78,10 @@
+ /* packet may be deleted by caller */
+ Connection::Connection(Packet *packet) {
+   assert(packet != NULL);
+-  sent_packets = new PackList();
+-  recv_packets = new PackList();
++  // The rate lists retain one packet per active second and direction.
++  // Cumulative traces never read or prune them.
++  sent_packets = totalsOnly() ? nullptr : new PackList();
++  recv_packets = totalsOnly() ? nullptr : new PackList();
+   sumSent = 0;
+   sumRecv = 0;
+   if (DEBUG) {
+@@ -88,11 +90,13 @@
+   }
+   if (packet->Outgoing()) {
+     sumSent += packet->len;
+-    sent_packets->add(packet);
++    if (sent_packets)
++      sent_packets->add(packet);
+     refpacket = new Packet(*packet);
+   } else {
+     sumRecv += packet->len;
+-    recv_packets->add(packet);
++    if (recv_packets)
++      recv_packets->add(packet);
+     refpacket = packet->newInverted();
+   }
+   connections.insert(this);
+@@ -128,7 +132,8 @@
+       std::cout << "Outgoing: " << packet->len << std::endl;
+     }
+     sumSent += packet->len;
+-    sent_packets->add(packet);
++    if (sent_packets)
++      sent_packets->add(packet);
+   } else {
+     if (DEBUG) {
+       std::cout << "Incoming: " << packet->len << std::endl;
+@@ -137,7 +142,8 @@
+     if (DEBUG) {
+       std::cout << "sumRecv now: " << sumRecv << std::endl;
+     }
+-    recv_packets->add(packet);
++    if (recv_packets)
++      recv_packets->add(packet);
+   }
+ }
+
+diff --git a/src/nethogs.h b/src/nethogs.h
+--- a/src/nethogs.h
++++ b/src/nethogs.h
+@@ -73,6 +73,16 @@
+   VIEWMODE_COUNT
+ };
+
++extern bool tracemode;
++extern int viewMode;
++
++// Only the interactive UI can switch from cumulative totals to rates.
++inline bool totalsOnly() {
++  return tracemode && (viewMode == VIEWMODE_TOTAL_B ||
++                       viewMode == VIEWMODE_TOTAL_KB ||
++                       viewMode == VIEWMODE_TOTAL_MB);
++}
++
+ #define NORETURN __attribute__((__noreturn__))
+
+ void forceExit(bool success, const char *msg, ...) NORETURN;
+diff --git a/src/process.cpp b/src/process.cpp
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -403,6 +403,20 @@
+     processes = new ProcList(proc, processes);
+   }
+
++  // UDP repeats owner lookup for each known datagram. Only after that
++  // lookup can we merge identical endpoints for this particular owner.
++  // The oldest match remains in the global connection index.
++  if (packettype == IPPROTO_UDP && totalsOnly() && proc != unknownudp) {
++    auto it = proc->connections.lower_bound(connection);
++    if (it != proc->connections.end() &&
++        (*it)->refpacket->match(connection->refpacket)) {
++      (*it)->sumSent += connection->sumSent;
++      (*it)->sumRecv += connection->sumRecv;
++      delete connection;
++      return proc;
++    }
++  }
++
+   proc->connections.insert(connection);
+   return proc;
+ }
+diff --git a/src/process.h b/src/process.h
+--- a/src/process.h
++++ b/src/process.h
+@@ -137,5 +137,6 @@
+   Process *val;
+ };
+
++// Takes ownership of the new connection. A duplicate may be folded immediately.
+ Process *getProcess(Connection *connection, const char *devicename = NULL,
+                     short int packettype = IPPROTO_TCP);

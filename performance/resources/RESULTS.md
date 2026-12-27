@@ -303,3 +303,18 @@ The sidebar now adds activity intervals in fixed-offset IST. Local timestamps sk
 | 40,000, mixed offsets | 107.78 ms | 93.96 ms |
 
 Each row gives the median of nine alternating pairs on one logical CPU using temporary indexed databases. Two separate read-only checks on the live database took 22.45 and 22.41 ms before and 20.21 and 20.98 ms after, using the same pair count after warmup and a fixed cutoff for each check. All returned fields matched. Another 120 randomized weeks covered fractional seconds, different UTC offsets, long sessions and open intervals. All 40 sidebar tests passed. The measurements cover the summary calculation while the panel is open.
+
+## Long-lived NetHogs traces, 27 December
+
+[The second patch](nethogs/totals.patch) applies after [the first trace patch](nethogs/trace.patch). In cumulative trace mode, NetHogs kept packet history for a rate calculation it never performed. It also kept a connection record for each attributed UDP datagram. The patch skips rate history in fixed cumulative traces. It still resolves the UDP owner for each datagram, then merges the byte counters only when that owner already has an exact match for the addresses and ports.
+
+| Replay | CPU with first patch | CPU with both | Added anonymous RAM with first patch | With both |
+| --- | ---: | ---: | ---: | ---: |
+| TCP | 32.91 ms | 18.58 ms | 21,604 KiB | 8 KiB |
+| UDP | 476.74 ms | 64.20 ms | 94,504 KiB | 8 KiB |
+
+Each replay passed 86,400 outgoing and 86,400 incoming packets through the capture callbacks with synthetic timestamps one second apart per direction. The driver checked exact 64-bit totals every 600 simulated seconds. These are medians of seven alternating pairs. They include the cost of constructing test inputs and checking totals. They exclude real network waits and use preloaded socket ownership.
+
+Three more pairs per address family sent 16,384 real 800-byte UDP datagrams through one connected loopback socket in private namespaces. Median anonymous RAM growth fell from 8,956 to 8 KiB on both IPv4 and IPv6. Every payload arrived, the reported owner and formatted totals matched and the unknown counters stayed at zero. Counters in the trace output have limited precision. Separate callback checks covered unknown traffic, owners changing on the same endpoints, mixed address families, totals above 4 GiB and switching from totals to a rate in the interactive path. All six TCP capture pairs still attributed 136,608 bytes to the expected owner.
+
+Run `bash nethogs/check.sh /path/to/nethogs` as above to build all three variants. These experiments leave the privileged helper alone. New endpoints and process identities can still grow the tables. The measurements describe repeated traffic on fixed endpoints and do not predict total RAM or CPU on a live desktop.
