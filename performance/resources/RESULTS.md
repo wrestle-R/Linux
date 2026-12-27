@@ -1,0 +1,265 @@
+# CPU and memory on 26 December 2026
+
+The desktop uses the low-CPU OCR worker and bounded search caches. The older latency report describes earlier builds.
+
+## OCR
+
+Median of 14 bundled images in separate processes, with 1.6 seconds allowed for region selection. CPU time sums work across threads. Elapsed time starts when the image is submitted. The two batches ran sequentially under varying desktop load.
+
+| Per capture | Previous | Installed |
+| --- | ---: | ---: |
+| CPU time | 5.91 s | 1.61 s |
+| Peak resident memory | 211.2 MiB | 191.0 MiB |
+| Wait after selection | 505 ms | 764 ms |
+| Memory while waiting | 128.1 MiB | 127.8 MiB |
+
+All 14 returned identical text, line text, boxes and contrast decisions. Confidence changed in two images by at most 0.00001. The worker uses one inference thread and a lower scheduling priority. Three immediate cancellations peaked around 18.5 MiB. Cancelling after startup still costs CPU. A selection arriving within the first 250 ms starts loading immediately. The desktop releases an unused worker at eight seconds, down from 30. Later submissions load on demand.
+
+## Shell
+
+- The shared fuzzy matcher keeps up to 128 queries and 2,048 targets. In two isolated runs per version with 10,000 distinct queries, anonymous proportional memory averaged 48.9 MiB before and 25.7 MiB after. This is a stress test.
+- A shorter session with 750 synthetic clipboard rows released 65 cached app rows and rebuilt both search indexes. Process memory varied without a consistent reduction. The test shortens the 30-second timers and requests garbage collection. The live shell decides when to collect.
+- Quick launch unloads after one minute hidden. The next open may take longer. Title updates can lag by 120 ms. The fallback compositor refresh runs after 15 quiet seconds.
+- The wallpaper fallback processes files sequentially with one ImageMagick thread per conversion. This takes longer on large folders and may use disk for large images. All 14 sample thumbnails matched the requested size and a repeat run left them untouched.
+
+The running shell measured about 128 MiB resident PSS plus 159 MiB swap PSS before reload and 232 MiB plus 68 MiB shortly after. These snapshots include changes in memory residency and other desktop activity. They do not establish a whole-system RAM improvement.
+
+## Recheck
+
+Run check_cache.py, check_idle.py, check_expiry.py and check_thumbnails.py with Python 3 in this directory. The expiry test shortens the drawer timeout and uses the real eight-second OCR timeout. Run ocr_cost.py with a screen-ocr checkout path for each version and save stdout separately. Pass the two output paths to compare_ocr.py. The measurements use test images only.
+
+## Launcher follow-up
+
+Run check_typing.py to replay 12 search edits per sequence. The two original run medians were 1.3 and 0.6 ms per sequence. With reusable command and web rows they were 0.2 and 0.4 ms. IDs, names, types and verbs matched. This measures result construction only.
+
+Run check_images.py for the synthetic image test. Loading placeholders only when needed saved roughly 0.14 MiB across 500 decorative images. This small difference may be within measurement noise. The drawer and OCR sources have separate Git histories.
+
+## Clipboard and HyprTrack
+
+| Operation | Before | After | Measurement |
+| --- | ---: | ---: | --- |
+| Buffer a 32 MiB paste | 168.6 ms | 41.2 ms | Median elapsed time for nine runs per version |
+| Paste helper peak RSS | 82.3 MiB | 18.7 MiB | Same runs, Python parent only |
+| List 40 pinned items | 209 ms | 130 ms | Median elapsed time for 11 launches per version under load |
+| Process a 4,096-row network report | 20.3 ms | 10.9 ms | CPU per report with 64 KiB reads |
+| Compute the seven-day sidebar summary | 192.4 ms | 97.6 ms | Median CPU for 11 reads per version on the live database |
+
+The paste benchmark used a zero-filled stream and a byte counter in place of the decoder and Wayland client. It excludes focus restoration and delivery. The new path still needs a temporary, memory-backed file the size of the payload. Its pages and child processes are outside the Python RSS measurement. A separate virtual Wayland session verified clipboard round trips for text, a PNG and a 1 MiB selection. A failed decoder leaves the clipboard alone.
+
+The pin test used a synthetic index and compared the JSON byte for byte. Startup time varies with other workloads. Each file still gets an individual check for paths outside the pin folder.
+
+The network test replayed 12 synthetic reports per batch, alternating seven batches per build. With 8 KiB reads, CPU time fell from 21.1 to 11.2 ms per report. Both versions produced the same totals. The collector checks physical interfaces once per second, so it may take up to a second to notice a change. The test excludes NetHogs itself.
+
+The live database comparison used a cutoff two minutes in the past to exclude incoming traffic. Summaries matched across nine time windows. The end-time index occupied 1.7 MiB at the time of measurement and adds some work when intervals open and close. Older databases without the index remain readable.
+
+The relevant changes are in [Linux](https://github.com/wrestle-R/Linux/compare/791f678...57512ae) and [HyprTrack](https://github.com/wrestle-R/HyprTrack/compare/ba526f8...0e7626b).
+
+## Memory follow-up
+
+The everyday saving is modest. In nine paired collector runs with 40 simulated network processes, median anonymous RAM fell from 10.2 to 8.9 MiB. With 12,000 process rows it fell from 19.2 to 16.5 MiB. Each run used a temporary database, a window interval and cumulative network reports. Restarting a collector also resets its history in memory, so the measurements compare fresh processes at the same workload.
+
+The larger savings occur during individual operations. Each row below measures peak resident memory for one process.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Pin a 32 MiB image fixture | 80.6 MiB | 20.9 MiB |
+| Pin 32 MiB of text | 84.7 MiB | 27.7 MiB |
+| OCR on the 14 bundled examples | 191.4 MiB | 157.6 MiB |
+| OCR on one 4096 × 3072 capture | 515.5 MiB | 413.2 MiB |
+| Compact 15,000 history records | 21.0 MiB | 18.5 MiB |
+
+**Clipboard.** Five runs per version used a fixture decoder, a PNG padded with zeroes and a separate text file. The helper writes to a private staging file, validates the whole stream in chunks and renames the file once complete. Each result matched the original bytes, MIME type and preview. The numbers exclude filesystem cache and the decoder process. Pinning still takes disk space equal to the saved data.
+
+**OCR.** The same 1.6-second selection delay was used for both builds. Median resident memory while waiting fell from 127.8 to 118.3 MiB on the bundled examples. Text, boxes, scores and inversion matched on all 15 images. The new launcher lets glibc return large buffers sooner. More allocations can mean extra system calls. The large example used 5.68 CPU seconds versus 5.54 in the earlier run. Timing varies under load.
+
+**History.** Seven paired runs used 5,000 each of network, coverage and activity records. All totals matched and a repeat pass had no records left to archive. The collector still keeps 30 complete days of detail plus today.
+
+Changes are in [HyprTrack](https://github.com/wrestle-R/HyprTrack/commit/63a304a), [Linux](https://github.com/wrestle-R/Linux/commit/4f80262) and [screen-ocr](https://github.com/wrestle-R/screen-ocr/commit/6c83ec2).
+
+## Idle services
+
+**Spotify recovery.** The player was closed. The watcher woke 11 times in 30 seconds and held about 1.4 MiB proportional RAM plus 8.7 MiB of swap. A transient systemd user path unit now waits for the player socket. The Python process exits when the socket disappears. Two isolated socket sessions verified activation, position saving and exit. The fallback keeps three-second polling on systems without a working user manager. An unchanged paused track no longer causes a file replacement.
+
+**Lid watcher.** A 30-second paired measurement on a stationary closed lid compared the running watcher with a separate process using the same sensor and a pipe in place of the logind inhibitor. Proportional RAM fell from 17.2 to 5.5 MiB, voluntary context switches from 120 to 30 and read calls from 120 to 30. The watcher keeps the inhibitor descriptor while replacing its interpreter after setup. A dedicated ACPI lid switch wakes it on changes. A missed event can take up to two seconds to catch. Without a dedicated switch it keeps the original half-second polling. Simulations covered transitions, sensor fallback and descriptor lifetime. The active watcher was left in place while locked. The updated helper starts with the next shell session. Physical open and close transitions remain untested.
+
+**HyprTrack.** In a replay of 600 one-second checks with stable interfaces, full interface scans fell from 600 to 20. Seven batches gave median CPU times of 456 ms and 11 ms for those checks alone. The collector checks for kernel link events every second and rescans at least every 30 seconds. If the event socket fails, the original one-second scan resumes. This saves a small amount of background work. The separate NetHogs capture engine and its reporting interval are unchanged.
+
+## HyprTrack follow-up, 27 December 2026
+
+The window tracker now sleeps until a compositor event, shutdown or the next 15-second checkpoint. In an isolated trial with a quiet socket, voluntary context switches fell from 16 to 1 in 16.1 seconds. Both versions saved the checkpoint and closed the interval on SIGTERM. The network worker and NetHogs run at nice 4 while the window tracker stays at nice 0. Under CPU contention the desktop gets priority and network processing may lag. This scheduling change does not cap CPU consumption.
+
+| Synthetic workload | Previous | Updated |
+| --- | ---: | ---: |
+| CPU per repeat report, 300 rows, 15 changing | 1.04 ms | 0.44 ms |
+| CPU per repeat report, 12,000 rows, 20 changing | 33.5 ms | 16.4 ms |
+| Anonymous memory after the 12,000-row replay | 15.5 MiB | 12.3 MiB |
+| CPU per repeat report, 4,096 rows, all changing | 17.4 ms | 10.8 ms |
+| CPU for archiving 3,000 expired records | 43.7 ms | 30.0 ms |
+| Offline status writes over two minutes | 24 | 2 |
+
+The network replay used five alternating launches per build and 12 frames per launch. Times include synthetic line construction and exclude the first frame and the separate NetHogs process. The 300-row replay saved under 0.1 MiB. The larger memory saving is a stress result. The collector retains the previous frame for comparison and caches up to 128 short executable names. A separate 1,000-frame comparison matched all pending totals across 349,563 rows, including malformed lines, resets and process churn.
+
+History cleanup used seven paired temporary databases with 45,500 activity intervals and 101,500 coverage rows. The 30-day retention rule and totals were unchanged. The offline status timestamp now refreshes once per minute while disconnected. Reconnect checks still run every five seconds.
+
+[Collector changes](https://github.com/wrestle-R/HyprTrack/compare/0b33920...2f87772)
+
+### Live check
+
+In three 30-second sessions sampled every half second, the Python collector peaked at 4% of one core before restart and 2% in each follow-up. Its voluntary context switches went from 43 to 16 and 14. NetHogs itself peaked at 24% before and 56% and 54% afterwards. Traffic and the number of tracked processes differed. These samples do not establish a decrease in desktop-wide spikes or steady-state RAM. Both the network thread and NetHogs were running at nice 4. The window thread remained at nice 0.
+
+## Window changes and capture trials, 27 December
+
+The activity collector now reuses one SQLite connection during a burst of title or focus changes. Each update commits independently. A checkpoint, pause, disconnect or failed transaction closes the handle. The connection asks SQLite for a 128 KiB page cache while it is open.
+
+| 1,000 simulated window changes | Before | After |
+| --- | ---: | ---: |
+| CPU time with a checkpoint every 20 changes | 249 ms | 144 ms |
+| Read calls in the same run | 16,544 | 2,882 |
+| Write calls in the same run | 27,558 | 27,558 |
+| CPU time with a checkpoint after every change | 297 ms | 248 ms |
+
+The benchmark compared seven alternating pairs in temporary databases with 25,000 existing intervals. All 1,000 new rows matched for each pair. Anonymous RAM after the run differed by about 20 KiB. No idle memory saving is claimed. To repeat, run `python3 check_activity.py BEFORE AFTER` with local copies of the HyprTrack monitor from commits `2f87772` and `9685e6e`.
+
+**NetHogs experiments.** The installed private helper and the system binary averaged 5.92% and 5.79% of a core in one simultaneous 90-second trial. The small difference did not justify switching. The tracking service still uses its original private executable.
+
+Two trials paired fresh copies of the private helper on the same interface. At a quota of 40% of one core, the half-second peak fell from 98% to 42%, but the limited copy emitted 118 complete reports versus 120 and its totals differed. With a 60% quota, both copies emitted 180 reports and aggregate byte deltas matched after warmup and cooldown, but the unattributed byte delta was 739,125 versus 410,811. The peaks were 58% and 52%. Start and refresh timing can affect attribution. The results do not establish causation. Four separate loopback trials matched the test application's final byte counts. Neither quota was installed.
+
+## Pasting pinned data
+
+Pinned pastes now validate a private snapshot in 128 KiB chunks. The same helper becomes the Wayland copy client after the digest matches. Automatic paste still checks focus separately.
+
+Nine alternating runs per version used generated bytes and a checksum sink. With 32 MiB of data, median peak child RSS fell from 52.1 to 19.3 MiB and child CPU time from 237 to 171 ms. The snapshot itself still needs 32 MiB of memory-backed storage. With a 64-byte selection, median elapsed time fell from 123 to 65 ms under concurrent load. These measurements exclude keyboard delivery.
+
+An isolated Wayland compositor verified the installed helpers with Unicode text, a PNG and a 2 MiB selection. The read, direct copy and automatic copy paths all returned the original bytes. Changing a pin after saving it left the test clipboard untouched. No user clipboard data was read.
+
+[Clipboard changes](https://github.com/wrestle-R/Linux/commit/ea92a6d)
+
+## Wallpaper picker cache, 27 December
+
+The installed Python environment lacks GnomeDesktop 4.0, so this machine uses the ImageMagick fallback. The fallback now computes cache keys in one Perl process using core modules. Conversion still uses one low-priority ImageMagick worker at a time. Only complete PNGs enter the cache.
+
+Seven alternating pairs of warm scans of 16 synthetic files used a median 202 ms of CPU before and 16 ms after. Elapsed time went from 190 to 16 ms. At 150 files the CPU medians were 1,600 and 13 ms. These are separate runs under variable load. Five pairs with an empty cache and 16 copies of the same image used 491 and 325 ms of CPU, and a sampled output had identical decoded pixels. The helper exits when the scan finishes. This saves work when opening the picker and has no idle RAM effect.
+
+Run `python3 check_thumbnails.py` for dimensions, repeat visits, cache paths, filenames, aliases, broken inputs and retries. The helper now requires Perl with Digest::MD5, File::Temp, File::Spec and File::Path. The comparison concerns the batch fallback only.
+
+## Wi-Fi service and sidebar, 27 December
+
+Internet Swap's user service can run the same Rust daemon without the Tauri window libraries. The desktop launcher keeps the graphical build. The service asks NetworkManager for the current connection, saved profiles and adapter through D-Bus. It falls back to the existing commands for missing objects, unavailable services and ambiguous adapter selection. The visible access point scan, health probes and speed tests retain their existing schedules.
+
+| Read-only operation | Previous CPU | Revised CPU |
+| --- | ---: | ---: |
+| Active connection | 38.3 ms | 2.8 ms |
+| Saved Wi-Fi profiles | 50.5 ms | 7.3 ms |
+| Single Wi-Fi adapter | 38.7 ms | 3.7 ms |
+
+These are medians from 15 alternating pairs per lookup. The active UUID, all 23 saved Wi-Fi profile identifiers and names, and the selected adapter matched on every pair. Times include the lookup program and its children. They exclude work inside NetworkManager and the bus broker. The revised profile lookup reads public settings for non-Wi-Fi profiles too, which may cost more on hosts with many virtual connections.
+
+### Service memory
+
+Five alternating pairs of new processes on simulated networks measured median proportional resident memory of 22.51 MiB with the installed desktop binary and 1.30 MiB with the headless service. The private dirty pages were 8.45 and 1.25 MiB. These fresh starts have different memory sharing and swap conditions from a long-running desktop.
+
+Before replacement, the live service had 1,962 KiB PSS in RAM and 8,300 KiB proportional swap. The replacement had 1,483 KiB PSS and no swap in a follow-up sample. This is a point-in-time comparison. Swap counts represent logical pages and do not directly measure physical RAM savings.
+
+The final isolated outage trial probed at 15.04 seconds and switched at 20.46 seconds. An initial live upgrade rolled back because visible networks differed across two scans. The cause was not established. Both builds then produced identical results on 12 paired replays with shared scan input, including a change in the number of visible access points. The final upgrade matched each running service to its own scan, preserved the active adapter and connection, retained saved measurements for other networks, and left the launcher and automatic switching setting unchanged.
+
+[Internet Swap changes](https://github.com/wrestle-R/Internet-swap/compare/baaf3be...902a787)
+
+### Sidebar helpers
+
+| First update with the sidebar open | Previous CPU | Revised CPU | Previous PSS | Revised PSS |
+| --- | ---: | ---: | ---: | ---: |
+| Internet Swap | 65.7 ms | 40.1 ms | 8.29 MiB | 6.04 MiB |
+| Spotify with player closed | 88.3 ms | 47.4 ms | 10.78 MiB | 6.36 MiB |
+
+Each comparison used 15 alternating pairs. The Wi-Fi helper read the live service without sending commands to change the connection. The Spotify test used an empty private runtime directory. Both watchers already stop when the sidebar closes. These savings apply while it is open. The desktop's local Spotify window detection remains in place.
+
+[Sidebar changes](https://github.com/wrestle-R/Linux/commit/3c8d80c)
+
+## NetHogs connection turnover, 27 December
+
+**New connections produced the largest bursts.** Sending the same payload in eight times as many data segments over one connection barely changed median CPU usage. Opening four connections per second raised it to 20.27% of a core. In a separate control, using 40 connections opened and warmed before timing cost 0.71–0.94% during transfer. Opening the 40 as the test ran cost 16.70–17.11%. Warming moves the connection setup work outside the measurement.
+
+| Loopback workload | Data segments | Mean CPU | Peak over 500 ms | Median report gap |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 0 | 0.55% | 1.80% | 1.006 s |
+| One persistent connection | 320 | 0.62% | 1.77% | 1.000 s |
+| One connection, smaller writes | 2,560 | 0.62% | 1.89% | 1.000 s |
+| Two new connections per second | 320 | 9.58% | 16.33% | 1.000 s |
+| Four new connections per second | 320 | 20.27% | 40.05% | 1.003 s |
+
+Each table entry is the median of three 10-second runs in varied order. A separate instance of the installed private NetHogs binary listened on loopback with a filter for the local test port, cumulative byte mode, TCP and UDP support and one-second reports. The live collector stayed on its physical interface. One test process owned both ends of each TCP connection. It sent and verified 2,621,440 payload bytes in each active run at 256 KiB/s with TCP_NODELAY. Linux TCP_INFO supplied the data segment counts. Protocol overhead varies with segmentation and connection count.
+
+CPU is the capture process's scheduler runtime as a percentage of one core, sampled about every 10 ms. Half-second windows advanced by 100 ms. Report gaps measure receipt of successive refresh markers, including the boundary of the timed transfer. The longest gap was 1.70 seconds. In 100 ms windows with no marker from 50 ms before the window to 60 ms after it, median run-average CPU was 0.05% for a steady connection and 17.34% for four new connections per second. Reporting alone cannot explain the bursts.
+
+The results are consistent with finding owners of new connections. They do not separate that cost from other setup and teardown work or establish the cause of every physical-interface spike. Other builds were running on the machine. One high-churn trial recorded 66,336 bytes as unknown and four fewer captured bytes overall than the other two. All application payloads arrived. The original NetHogs configuration remains in use. No caps, filters or changes to reporting were applied to live tracking.
+
+[Aggregate measurements for all 19 trials](nethogs-loopback.csv). The control rows exclude the warmup bytes. No packet contents, addresses or process names are included.
+
+## HyprTrack report processing
+
+The Python collector now decodes complete rows together, keeps an unfinished UTF-8 sequence for the next read and shares process path strings across consecutive reports. It skips attribution arithmetic for a direction without a positive byte change or a credit to apply.
+
+| Synthetic report | CPU before | CPU after | Additional anonymous PSS before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 1,300 rows, 8 KiB reads | 1.61 ms | 1.38 ms | 460 KiB | 360 KiB |
+| 1,300 rows, 64 KiB reads | 1.79 ms | 1.58 ms | 644 KiB | 612 KiB |
+| 12,000 rows, 64 KiB reads | 21.65 ms | 16.77 ms | 4,384 KiB | 3,340 KiB |
+| 4,096 changing counters, 8 KiB reads | 12.08 ms | 10.71 ms | 2,580 KiB | 1,868 KiB |
+
+Run [check_frames.py](check_frames.py) with copies of the collector's network module from [9685e6e and 0fcaef6](https://github.com/wrestle-R/HyprTrack/compare/9685e6e...0fcaef6) as the two arguments. Seven alternating pairs ran on the same logical CPU. One in 200 counters changed in the first three cases. The last case changed every counter. The script checks totals, excluding live capture and disk writes. Memory is the increase from just before replay to the final flush. Allocator behavior varies between runs. The extra reference per row can cost memory on a first report or when every process is new.
+
+A separate comparison matched each frame's pending totals, identities and unknown counters across 311,180 rows in 1,500 frames. All 75 collector tests passed. The updated file is installed for the next normal collector start. The live process stayed running to avoid a gap in tracking. These figures describe the Python reader only.
+
+## Task-tick desktop sync, 27 December
+
+The desktop still checks for missed events every 30 seconds. It used to save the final sync result again after saving the same checkpoint. A successful checkpoint now finishes that work. The retry remains if the save fails. The native store checks the account and version before comparing the full state. An unchanged committed state skips the database update, version increment and sidebar marker. Edits, changed history, acknowledgements and advances to the sync cursor still count as changes.
+
+| Items and workload | Syncs | CPU before → after | Peak RSS before → after | SQLite updates before → after | Bytes written before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 unchanged | 200 | 790 → 269 ms | 5,888 → 5,368 KiB | 400 → 0 | 1,724,960 → 0 |
+| 100 with an edit each sync | 200 | 686 → 266 ms | 5,876 → 5,492 KiB | 400 → 200 | 2,705,520 → 1,880,120 |
+| 1,000 unchanged | 20 | 732 → 252 ms | 14,768 → 9,340 KiB | 40 → 0 | 465,840 → 0 |
+| 1,000 with an edit each sync | 20 | 668 → 276 ms | 14,780 → 10,748 KiB | 40 → 20 | 1,434,040 → 1,351,500 |
+
+For the 100-item idle case, this saved about 2.6 ms of CPU per check. The larger list saved about 5.3 MiB of peak memory during the replay. These results cover native storage work in isolation. They do not measure total desktop idle RAM or include the webview, network or rendering.
+
+Run [check_tick.py](check_tick.py) with the old and new copies of `desktop/src-tauri/src/main.rs` from [Task-tick 8d98180 and 9b9577d](https://github.com/wrestle-R/Task-tick/compare/8d98180...9b9577d). The script compiles the storage functions and sidebar marker writer with bundled SQLite and uses temporary databases with WAL and full synchronization. The desktop callback tests established the sequence to replay. Each sync starts with one read, then two load/save pairs in the old version and one in the revised version. The edit case changes the first title, its confirmed copy and the cursor.
+
+Figures are medians of seven alternating pairs on one logical CPU. Each process starts fresh. CPU includes fixture setup and marker checks. Memory is Linux VmHWM before the final verification. Bytes are the increase in /proc/self/io wchar during the loop on tmpfs, so they measure writes issued by the process, including the marker, without estimating physical disk traffic. Marker counts matched database changes exactly. The final account contents matched apart from the expected version counters. Stale versions and inactive accounts were rejected.
+
+All 14 core tests, ten regular Rust tests, type checks and both production frontend builds passed. The notification round trip used a private D-Bus test service. Twenty isolated desktop and browser callback cases covered retries, multi-batch failures, account changes and concurrent edits with and without browser locks. Both desktop binaries started on an isolated display with an empty profile and no external network. The test checked the sign-in boundary, socket permissions, sidebar marker and watcher disconnect. No live account was used.
+
+## Internet Swap profile decoding, 27 December
+
+[Internet Swap 695cb94](https://github.com/wrestle-R/Internet-swap/commit/695cb94) reads four fields from NetworkManager's public settings reply. It skips allocating dictionaries for unrelated settings such as IP addresses and proxy configuration. Every scan still fetches fresh profiles.
+
+| Isolated measurement | Before | After |
+| --- | ---: | ---: |
+| Daemon PSS after startup | 1,468 KiB | 1,157 KiB |
+| Daemon private dirty pages | 1,400 KiB | 1,084 KiB |
+| CPU to list saved profiles | 2.61 ms | 2.06 ms |
+| CPU per complete scan including nmcli | 23.85 ms | 23.37 ms |
+
+The memory figures are medians of nine alternating pairs of fresh headless daemons, sampled 1.15 seconds after the first simulated speed test saved its results. Only one test daemon ran at a time. The old release build matched the installed binary byte for byte. The new build used the same lockfile and compiler. These figures describe a fresh service. The long-running service stayed up throughout.
+
+CPU medians come from 11 alternating pairs pinned to one logical CPU after a warmup pair. Each run made 20 profile reads or two complete scans against a private D-Bus service with 23 saved Wi-Fi profiles, three wired profiles and seven visible access points. The six secured matches, ordering and active connection agreed. Timings include the client and its children, excluding the simulated NetworkManager process. Complete scan times overlapped, and peak RSS including nmcli was roughly 10.2 MiB for both versions. The clearer benefits were lower daemon memory and less CPU spent decoding settings.
+
+### Process startup and fresh HTTPS checks
+
+The live daemon's children used 430 ms of CPU in 68 seconds, including a speed test. The following breakdown used a separate network namespace with only loopback, a temporary local certificate and synthetic Wi-Fi data. Each value is the median of 15 trials in shuffled order after warmup.
+
+| Command or workload | CPU | Peak RSS |
+| --- | ---: | ---: |
+| curl version query | 6.55 ms | 11,100 KiB |
+| Same query through timeout | 7.27 ms | 11,080 KiB |
+| HTTP 204 on loopback through timeout | 7.43 ms | 11,240 KiB |
+| HTTPS 204 on loopback through timeout | 11.45 ms | 12,924 KiB |
+| nmcli version query | 5.65 ms | 7,640 KiB |
+| Same query through timeout | 6.59 ms | 7,736 KiB |
+| nmcli Wi-Fi listing through timeout | 18.16 ms | 10,332 KiB |
+
+Version queries approximate process startup. The local HTTPS test excludes public DNS, internet traffic and the remote server's certificate chain. The timeout wrapper cost less than a millisecond in the version tests. Both health checks and their fresh connections remain in place. The local server observed separate connections without session reuse. Curl rejected an untrusted certificate and a missing interface, and timed out a stalled response after 3.02 seconds.
+
+### Recovery
+
+Both builds ran the same scripted outage with isolated settings, real timers and simulated connection changes. After the initial pair of health checks, the next two probes ran at five-second intervals. The steady link then waited 15 seconds. Both endpoints failed twice, five seconds apart. The first candidate also failed, so each build restored the original profile before switching to the working candidate. Both retained the same measurements and enabled setting. The scheduled scan occurred at 30.54 seconds in both runs. Additional checks matched Unicode names, ignored a wired profile and confirmed the original nmcli fallback for missing or invalid Wi-Fi names. No live network was switched.

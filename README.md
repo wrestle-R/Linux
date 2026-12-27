@@ -8,6 +8,7 @@ Personal Linux setup notes for Hyprland and Fish shell.
 - `End-4/confirm-close.sh`, `restore-closed.sh`, `window-close.py`, and `confirm-close.qml`: close confirmation and last-app reopening.
 - `End-4/confirm-close-rules.lua`: blur and animation settings for the close dialog.
 - `End-4/fish.txt`: Fish shell prompt and greeting config snippets.
+- [Hyprland CPU and memory results](performance/resources/RESULTS.md) with the [shell files and benchmark scripts](performance/resources/).
 
 ## Wallpapers
 
