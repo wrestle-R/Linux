@@ -228,3 +228,38 @@ Run [check_tick.py](check_tick.py) with the old and new copies of `desktop/src-t
 Figures are medians of seven alternating pairs on one logical CPU. Each process starts fresh. CPU includes fixture setup and marker checks. Memory is Linux VmHWM before the final verification. Bytes are the increase in /proc/self/io wchar during the loop on tmpfs, so they measure writes issued by the process, including the marker, without estimating physical disk traffic. Marker counts matched database changes exactly. The final account contents matched apart from the expected version counters. Stale versions and inactive accounts were rejected.
 
 All 14 core tests, ten regular Rust tests, type checks and both production frontend builds passed. The notification round trip used a private D-Bus test service. Twenty isolated desktop and browser callback cases covered retries, multi-batch failures, account changes and concurrent edits with and without browser locks. Both desktop binaries started on an isolated display with an empty profile and no external network. The test checked the sign-in boundary, socket permissions, sidebar marker and watcher disconnect. No live account was used.
+
+## Internet Swap profile decoding, 27 December
+
+[Internet Swap 695cb94](https://github.com/wrestle-R/Internet-swap/commit/695cb94) reads four fields from NetworkManager's public settings reply. It skips allocating dictionaries for unrelated settings such as IP addresses and proxy configuration. Every scan still fetches fresh profiles.
+
+| Isolated measurement | Before | After |
+| --- | ---: | ---: |
+| Daemon PSS after startup | 1,468 KiB | 1,157 KiB |
+| Daemon private dirty pages | 1,400 KiB | 1,084 KiB |
+| CPU to list saved profiles | 2.61 ms | 2.06 ms |
+| CPU per complete scan including nmcli | 23.85 ms | 23.37 ms |
+
+The memory figures are medians of nine alternating pairs of fresh headless daemons, sampled 1.15 seconds after the first simulated speed test saved its results. Only one test daemon ran at a time. The old release build matched the installed binary byte for byte. The new build used the same lockfile and compiler. These figures describe a fresh service. The long-running service stayed up throughout.
+
+CPU medians come from 11 alternating pairs pinned to one logical CPU after a warmup pair. Each run made 20 profile reads or two complete scans against a private D-Bus service with 23 saved Wi-Fi profiles, three wired profiles and seven visible access points. The six secured matches, ordering and active connection agreed. Timings include the client and its children, excluding the simulated NetworkManager process. Complete scan times overlapped, and peak RSS including nmcli was roughly 10.2 MiB for both versions. The clearer benefits were lower daemon memory and less CPU spent decoding settings.
+
+### Process startup and fresh HTTPS checks
+
+The live daemon's children used 430 ms of CPU in 68 seconds, including a speed test. The following breakdown used a separate network namespace with only loopback, a temporary local certificate and synthetic Wi-Fi data. Each value is the median of 15 trials in shuffled order after warmup.
+
+| Command or workload | CPU | Peak RSS |
+| --- | ---: | ---: |
+| curl version query | 6.55 ms | 11,100 KiB |
+| Same query through timeout | 7.27 ms | 11,080 KiB |
+| HTTP 204 on loopback through timeout | 7.43 ms | 11,240 KiB |
+| HTTPS 204 on loopback through timeout | 11.45 ms | 12,924 KiB |
+| nmcli version query | 5.65 ms | 7,640 KiB |
+| Same query through timeout | 6.59 ms | 7,736 KiB |
+| nmcli Wi-Fi listing through timeout | 18.16 ms | 10,332 KiB |
+
+Version queries approximate process startup. The local HTTPS test excludes public DNS, internet traffic and the remote server's certificate chain. The timeout wrapper cost less than a millisecond in the version tests. Both health checks and their fresh connections remain in place. The local server observed separate connections without session reuse. Curl rejected an untrusted certificate and a missing interface, and timed out a stalled response after 3.02 seconds.
+
+### Recovery
+
+Both builds ran the same scripted outage with isolated settings, real timers and simulated connection changes. After the initial pair of health checks, the next two probes ran at five-second intervals. The steady link then waited 15 seconds. Both endpoints failed twice, five seconds apart. The first candidate also failed, so each build restored the original profile before switching to the working candidate. Both retained the same measurements and enabled setting. The scheduled scan occurred at 30.54 seconds in both runs. Additional checks matched Unicode names, ignored a wired profile and confirmed the original nmcli fallback for missing or invalid Wi-Fi names. No live network was switched.
