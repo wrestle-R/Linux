@@ -358,3 +358,50 @@ unshare -Urnpf --mount-proc python3 nethogs/check_collector.py /path/to/HyprTrac
 ```
 
 The script applies the address correction to every comparison build and uses the same compiler hardening flags throughout. The normal HyprTrack network setup still installs the distribution build. Running it again replaces this local build.
+
+## NetHogs with no traffic, 27 December
+
+With no packets to report, the capture helper spent most of its CPU time reading the IPv4 and IPv6 TCP socket tables. Reading both empty tables alone took about 1.16 ms per pass in a separate warm loop.
+
+The [idle patch](nethogs/idle.patch) checks the TCP counters in `/proc/net/snmp` before each cumulative byte report on Linux. If the row is unchanged, the helper can reuse TCP mappings for up to 29 reports. It scans both tables on the first report, on counter changes, on lookup misses and when the counters are unavailable. UDP sockets can change owners silently, so their tables still refresh every second.
+
+| Median per 32 quiet reports | Private build .1 | Test build .2 |
+| --- | ---: | ---: |
+| NetHogs CPU | 91.32 ms | 10.64 ms |
+| Network collector CPU | 11.59 ms | 11.94 ms |
+| Combined CPU | 103.53 ms | 23.07 ms |
+| Helper voluntary context switches | 32 | 32 |
+| Collector voluntary context switches | 64 | 64 |
+
+Five alternating pairs ran on one logical CPU. Each trial used a fresh network and PID namespace, a synthetic interface directory, the [HyprTrack network worker](https://github.com/wrestle-R/HyprTrack/commit/f0dd712) and a temporary SQLite database. Timing started at the second report. Each run kept continuous coverage with zero bytes. The combined figure is the median of the paired process sums. Voluntary context switches approximate wakeups. The one-second report cadence stayed the same.
+
+The collector figures include 32 netlink checks, one directory scan and SQLite writes. Their respective median CPU costs in the baseline were 1.23, 0.12 and 5.31 ms. The helper saved 88% of its quiet CPU time, about 0.25% of one core. System-wide TCP activity within the network namespace can cancel that saving. In seven separate pairs of 200 reports with a loopback transfer before each report, median report CPU rose from 1.194 to 1.208 ms. That comparison excluded packet capture.
+
+The same TCP traffic after idle produced 1,456 bytes in both traces, all assigned to the test process. The adapter handoff test recorded exactly 13,809,642 sent bytes. In another trial a real loopback link event with a simulated adapter list triggered a replacement after 1.02 seconds. Taking loopback down marked the worker offline in 1.05 seconds. It relaunched 4.98 seconds after reconnect and attributed the first 142 bytes correctly. These timings cover a private namespace, with no physical adapter changes.
+
+To repeat the idle comparison, use the same pinned NetHogs clone and a HyprTrack collector directory. The idle mode builds both versions in a temporary directory and exports neither. The installed helper and the default build remain on .1.
+
+```sh
+bash nethogs/check.sh /path/to/nethogs --idle /path/to/HyprTrack/collector
+```
+
+## HyprTrack collector, 27 December
+
+[Collector 8f2ff36](https://github.com/wrestle-R/HyprTrack/commit/8f2ff36) lets the next report wake the interface check, with up to 50 ms of slack if the pipe stalls. In two alternating pairs of 12 quiet reports using the same .2 helper, collector voluntary context switches fell from 24 to 12 both times. Collector CPU fell from 2.51 to 1.78 ms and from 4.10 to 2.96 ms. A separate simulated adapter change took 1.02 seconds, disconnect took 1.05 seconds and reconnect took 4.99 seconds. The first 142 bytes and all 13,809,642 bytes in the handoff test matched.
+
+When every process repeats its counters, the collector can skip two passes over the report. A replay of 24 unchanged rows took 6.75 ms instead of 9.85 ms per 833 reports. With all 24 rows changing, it took 24.30 ms instead of 23.65 ms. These are medians of seven pairs. Another 10,000 reports with duplicates, missing rows and changing counters matched the old totals.
+
+The collector reuses a SQLite connection during capture with a 128 KiB page cache target. Each flush commits separately. Both versions produced identical database dumps and passed integrity checks in all 28 pairs.
+
+| Median CPU for 100 transactions | Open per flush | Reuse |
+| --- | ---: | ---: |
+| Default journal, quiet | 23.12 ms | 7.14 ms |
+| Default journal, 24 apps | 44.86 ms | 25.51 ms |
+| WAL, quiet | 28.86 ms | 3.30 ms |
+| WAL, 24 apps | 51.97 ms | 20.82 ms |
+
+Run the database comparison with the updated collector. Only temporary databases change journal mode.
+
+```sh
+python3 -B nethogs/check_writes.py /path/to/HyprTrack/collector
+```

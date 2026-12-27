@@ -1,0 +1,123 @@
+diff --git a/src/conninode.cpp b/src/conninode.cpp
+--- a/src/conninode.cpp
++++ b/src/conninode.cpp
+@@ -20,10 +20,12 @@
+  *
+  */
+
++#include <algorithm>
+ #include <cstdio>
+ #include <map>
+ #include <netinet/in.h>
+ #include <stdlib.h>
++#include <string>
+
+ #include "conninode.h"
+ #include "nethogs.h"
+@@ -183,11 +185,7 @@
+   return 1;
+ }
+
+-void refreshconninode() {
+-  /* we don't forget old mappings, just overwrite */
+-  // delete conninode;
+-  // conninode = new HashTable (256);
+-
++static void refresh_tcp() {
+ #if defined(__APPLE__) || defined(__FreeBSD__)
+   addprocinfo("net.inet.tcp.pcblist", conninode_tcp);
+ #else
+@@ -197,7 +195,9 @@
+   }
+   addprocinfo("/proc/net/tcp6", conninode_tcp);
+ #endif
++}
+
++static void refresh_udp() {
+   if (catchall) {
+ #if defined(__APPLE__) || defined(__FreeBSD__)
+     addprocinfo("net.inet.udp.pcblist", conninode_udp);
+@@ -209,7 +209,60 @@
+     addprocinfo("/proc/net/udp6", conninode_udp);
+ #endif
+   }
++}
+
+-  // if (DEBUG)
+-  //	reviewUnknown();
++// A packet lookup miss must always retry with fresh tables.
++void refreshconninode() {
++  refresh_tcp();
++  refresh_udp();
++}
++
++#ifdef __linux__
++// Compare the whole kernel TCP row, including opens and segments for both
++// address families. Unknown formats or read failures force a normal scan.
++static std::string tcp_activity() {
++  FILE *stats = fopen("/proc/net/snmp", "r");
++  if (!stats)
++    return {};
++  char line[1024];
++  std::string result;
++  while (fgets(line, sizeof(line), stats)) {
++    if (strncmp(line, "Tcp: ", 5) != 0)
++      continue;
++    if (!strstr(line, " ActiveOpens PassiveOpens ") ||
++        !strstr(line, " InSegs OutSegs "))
++      break;
++    const auto fields = std::count(line, line + strlen(line), ' ');
++    if (fgets(line, sizeof(line), stats) && !ferror(stats) &&
++        strncmp(line, "Tcp: ", 5) == 0 &&
++        line[5 + strspn(line + 5, "0123456789 -")] == '\n' &&
++        std::count(line, line + strlen(line), ' ') == fields)
++      result = line;
++    break;
++  }
++  fclose(stats);
++  return result;
++}
++#endif
++
++void refresh_report_tables() {
++#ifdef __linux__
++  if (tracemode && viewMode == VIEWMODE_TOTAL_B && !bughuntmode) {
++    static std::string previous;
++    static unsigned skipped = 0;
++    const auto current = tcp_activity();
++    // Bound reuse even if the kernel counters miss a change.
++    if (current.empty() || current != previous || skipped >= 29) {
++      refresh_tcp();
++      previous = current;
++      skipped = 0;
++    } else {
++      ++skipped;
++    }
++    // A UDP socket can change owner without sending a packet.
++    refresh_udp();
++    return;
++  }
++#endif
++  refreshconninode();
+ }
+diff --git a/src/cui.cpp b/src/cui.cpp
+--- a/src/cui.cpp
++++ b/src/cui.cpp
+@@ -404,7 +404,7 @@
+
+ // Display all processes and relevant network traffic using show function
+ void do_refresh() {
+-  refreshconninode();
++  refresh_report_tables();
+   refreshcount++;
+
+   if (viewMode == VIEWMODE_KBPS || viewMode == VIEWMODE_MBPS ||
+diff --git a/src/process.h b/src/process.h
+--- a/src/process.h
++++ b/src/process.h
+@@ -145,4 +145,5 @@
+
+ void refreshconninode();
++void refresh_report_tables();
+
+ void procclean();
