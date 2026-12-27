@@ -291,3 +291,15 @@ Five alternating pairs each opened 16 connections and verified 128 KiB of payloa
 Separate loopback checks sent 32 UDP datagrams of 800 bytes per address family. Both builds attributed 26,944 bytes on IPv4 and 27,584 bytes on IPv6 to the sender. The script below covers the report and TCP trials.
 
 To reproduce on Linux, run `bash nethogs/check.sh /path/to/nethogs` from this directory with a local upstream clone containing the linked revision. The check uses GCC, make, patch, libpcap, ncurses, Python 3, iproute2, unprivileged user namespaces and a file limit above 14,100. It builds in a temporary directory, creates private loopback traffic and installs nothing. The patch follows NetHogs' GPL-2.0-or-later license.
+
+## Weekly sidebar summary, 27 December
+
+The sidebar now adds activity intervals in fixed-offset IST. Local timestamps skip a timezone conversion for each endpoint. Imported timestamps still convert to IST, missing offsets still fail validation and the latest checkpoint still includes its UTC offset. The summary runs when the panel opens and every 15 seconds while visible.
+
+| Activity rows | Previous CPU | Revised CPU |
+| --- | ---: | ---: |
+| 1,000, IST | 2.34 ms | 1.85 ms |
+| 40,000, IST | 88.49 ms | 68.94 ms |
+| 40,000, mixed offsets | 107.78 ms | 93.96 ms |
+
+Each row gives the median of nine alternating pairs on one logical CPU using temporary indexed databases. Two separate read-only checks on the live database took 22.45 and 22.41 ms before and 20.21 and 20.98 ms after, using the same pair count after warmup and a fixed cutoff for each check. All returned fields matched. Another 120 randomized weeks covered fractional seconds, different UTC offsets, long sessions and open intervals. All 40 sidebar tests passed. The measurements cover the summary calculation while the panel is open.

@@ -18,6 +18,16 @@ def parse_timestamp(value):
     return result.astimezone(IST)
 
 
+def local_time(value):
+    # The collector writes fixed-offset IST. Keep arithmetic in local wall
+    # time, converting only records imported with a different offset.
+    if len(value) >= 25 and value.endswith("+05:30"):
+        stamp = datetime.fromisoformat(value[:-6])
+        if stamp.tzinfo is None:
+            return stamp
+    return parse_timestamp(value).replace(tzinfo=None)
+
+
 def summarize(database, now=None):
     import sqlite3
     from urllib.parse import quote_from_bytes
@@ -27,7 +37,9 @@ def summarize(database, now=None):
     start = midnight - timedelta(days=6)
     buckets = [0.0] * 7
     latest = None
-    boundaries = [start + timedelta(days=i) for i in range(8)]
+    local_start = start.replace(tzinfo=None)
+    local_now = now.replace(tzinfo=None)
+    boundaries = [local_start + timedelta(days=i) for i in range(8)]
     minute = timedelta(minutes=1)
     # mode=ro never creates a missing database. Do not use immutable=1 on a
     # live collector database: committed WAL pages must remain visible.
@@ -60,23 +72,27 @@ def summarize(database, now=None):
         for sampled, ended, seen in connection.execute(query, (earliest, now.isoformat(), start.isoformat())):
             # A focus change closes one interval and opens the next at the same instant.
             sample_start = (sample_end if sample_end is not None and sampled == previous_end
-                            else parse_timestamp(sampled))
-            sample_end = parse_timestamp(ended or seen) if ended or seen else sample_start + minute
+                            else local_time(sampled))
+            sample_end = local_time(ended or seen) if ended or seen else sample_start + minute
             previous_end = ended or seen
-            checkpoint = parse_timestamp(seen) if seen and ended and seen != ended else (
+            checkpoint = local_time(seen) if seen and ended and seen != ended else (
                 sample_end if ended or seen else sample_start)
             if latest is None or checkpoint > latest:
                 latest = checkpoint
-            cursor = max(sample_start, start)
-            stop = min(sample_end, now)
-            index = (cursor - start).days
+            cursor = local_start if sample_start < local_start else sample_start
+            stop = local_now if sample_end > local_now else sample_end
+            index = (cursor - local_start).days
             while cursor < stop:
-                end = min(stop, boundaries[index + 1])
+                boundary = boundaries[index + 1]
+                end = stop if stop < boundary else boundary
                 buckets[index] += (end - cursor).total_seconds() / 60
                 cursor = end
                 index += 1
     finally:
         connection.close()
+
+    if latest is not None:
+        latest = latest.replace(tzinfo=IST)
 
     # HyprTrack's 7d overview averages days with recorded usage. Match that
     # definition, including today's partial day, instead of inventing a new one.

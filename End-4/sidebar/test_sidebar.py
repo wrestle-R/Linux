@@ -63,6 +63,19 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(self.result()["todayMinutes"], 30)
         self.assertEqual(self.result()["days"][-2]["minutes"], 15)
 
+    def test_mixed_offsets_preserve_fractional_checkpoints_and_today(self):
+        self.add("2026-10-25T23:59:30.500+05:30", "2026-10-25T18:30:30.500Z")
+        self.add("2026-10-25T18:30:30.500Z", seen="2026-10-26T00:16:30.500+05:45")
+        result = self.result()
+        self.assertEqual(result["days"][-2]["minutes"], 0.49)
+        self.assertEqual(result["todayMinutes"], 1.51)
+        self.assertEqual(result["latestAt"], "2026-10-26T00:01:30.500000+05:30")
+
+    def test_missing_offset_remains_an_error(self):
+        self.add("2026-10-26T01:59:00.000", "2026-10-26T07:30:30.000+05:30")
+        with self.assertRaisesRegex(ValueError, "no timezone"):
+            self.result()
+
     def test_range_crossing_start_is_clipped(self):
         self.add("2026-10-19T23:00:00+05:30", "2026-10-20T01:00:00+05:30")
         self.add("2026-10-19T09:00:00+05:30", "2026-10-19T12:00:00+05:30")
