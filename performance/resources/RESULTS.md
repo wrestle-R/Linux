@@ -318,3 +318,18 @@ Each replay passed 86,400 outgoing and 86,400 incoming packets through the captu
 Three more pairs per address family sent 16,384 real 800-byte UDP datagrams through one connected loopback socket in private namespaces. Median anonymous RAM growth fell from 8,956 to 8 KiB on both IPv4 and IPv6. Every payload arrived, the reported owner and formatted totals matched and the unknown counters stayed at zero. Counters in the trace output have limited precision. Separate callback checks covered unknown traffic, owners changing on the same endpoints, mixed address families, totals above 4 GiB and switching from totals to a rate in the interactive path. All six TCP capture pairs still attributed 136,608 bytes to the expected owner.
 
 Run `bash nethogs/check.sh /path/to/nethogs` as above to build all three variants. These experiments leave the privileged helper alone. New endpoints and process identities can still grow the tables. The measurements describe repeated traffic on fixed endpoints and do not predict total RAM or CPU on a live desktop.
+
+## Starting the sidebar helpers, 27 December
+
+The four read-only sidebar commands now use Python's `-S` option. They need only the standard library, so they can skip site initialization. The weekly summary also resolves the database path without importing pathlib. The database still opens read-only with URI quoting and sees committed WAL updates.
+
+| Helper | Previous startup CPU | Updated startup CPU | Previous PSS | Updated PSS |
+| --- | ---: | ---: | ---: | ---: |
+| Weekly summary | 27.08 ms | 22.54 ms | — | — |
+| Network speed | 16.32 ms | 15.32 ms | 6,564 KiB | 6,223 KiB |
+| Internet Swap | 16.65 ms | 15.33 ms | 6,604 KiB | 6,329 KiB |
+| Spotify | 17.57 ms | 16.35 ms | 6,894 KiB | 6,608 KiB |
+
+Each row gives medians of 15 alternating pairs after warmup on one logical CPU. Each process ran separately. The summary read 1,000 synthetic intervals. The speed reader sampled local counters. The two socket clients used an empty runtime directory to test unavailable services. First responses matched in every pair. Watcher memory was sampled after the first response, followed by termination. CPU includes process exit. A second series measured 26.51 and 21.92 ms for the weekly summary. These figures describe helper launches, not the time to render the whole sidebar.
+
+An isolated Quickshell session opened, closed and reopened the three components with simulated Wi-Fi and playback services. Both opens returned seven usage days, a ready speed sample, the expected network and the expected track. The rebuild packages also include the earlier directory initialization and Spotify window detection changes.

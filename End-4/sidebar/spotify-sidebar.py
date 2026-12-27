@@ -93,6 +93,39 @@ def executable():
     return found
 
 
+def launch_terminal(terminal, binary):
+    import subprocess
+    # Subscribe before Kitty starts so a fast map cannot be missed. The launch
+    # lock is released only after the player is visible to the next lookup.
+    with socket.socket(socket.AF_UNIX) as events:
+        try:
+            from hypr_snapshot import endpoint, read
+            events.settimeout(0.2)
+            events.connect(endpoint(".socket2.sock"))
+            watching = True
+        except (ImportError, OSError):
+            watching = False
+
+        subprocess.Popen([terminal, "--class", "spotify-tui", "--title", "Spotify TUI", binary],
+                         start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 1.5
+        pending = b""
+        while watching and (remaining := deadline - time.monotonic()) > 0:
+            try:
+                events.settimeout(remaining)
+                chunk = events.recv(65536)
+                if not chunk:
+                    break
+                *lines, pending = (pending + chunk).split(b"\n")
+                if any(line.startswith(b"openwindow>>") for line in lines):
+                    if any(w.get("class") == "spotify-tui" and w.get("mapped") for w in read("clients")):
+                        return
+            except (OSError, ValueError):
+                break
+        time.sleep(max(0, deadline - time.monotonic()))
+
+
 def open_player():
     """Focus an existing TUI window, otherwise launch the downloaded installation."""
     import fcntl
@@ -123,11 +156,7 @@ def open_player():
         terminal = shutil.which("kitty")
         if not terminal:
             raise PlayerError("Kitty is required to open the player on this setup")
-        subprocess.Popen([terminal, "--class", "spotify-tui", "--title", "Spotify TUI", binary],
-                         start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        # Serialize repeated hotkeys until the terminal has registered its window.
-        time.sleep(1.5)
+        launch_terminal(terminal, binary)
 
 
 def watch():

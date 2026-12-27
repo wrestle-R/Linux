@@ -44,7 +44,7 @@ def summarize(database, now=None):
     # mode=ro never creates a missing database. Do not use immutable=1 on a
     # live collector database: committed WAL pages must remain visible.
     # Path.as_uri imports the HTTP request stack on this interpreter.
-    uri = "file:" + quote_from_bytes(os.fsencode(database.resolve())) + "?mode=ro"
+    uri = "file:" + quote_from_bytes(os.fsencode(os.path.realpath(database))) + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True, timeout=1)
     try:
         connection.execute("PRAGMA query_only = ON")
@@ -192,14 +192,13 @@ def main():
     if sys.argv[1:] == ["--watch-speed"]:
         return watch_speed()
 
-    from pathlib import Path
     import sqlite3
 
-    database = Path.home() / ".local/bin/hyprtrack/collector/hyprtrack.db"
+    database = os.path.expanduser("~/.local/bin/hyprtrack/collector/hyprtrack.db")
     if len(sys.argv) > 1:
         import argparse
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--database", type=Path, default=database)
+        parser.add_argument("--database", default=database)
         parser.add_argument("--watch-speed", action="store_true", help="Passively sample local byte counters once per second")
         args = parser.parse_args()
         if args.watch_speed:

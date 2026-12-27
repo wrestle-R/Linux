@@ -118,6 +118,16 @@ class SummaryTests(unittest.TestCase):
             summary.summarize(missing, self.now)
         self.assertFalse(missing.exists())
 
+    def test_database_path_preserves_literal_uri_characters(self):
+        self.add("2026-10-26T11:00:00+05:30", "2026-10-26T11:45:00+05:30")
+        alias = self.database.parent / "usage ?mode=rw#100% café.db"
+        alias.symlink_to(self.database)
+        self.assertEqual(summary.summarize(str(alias), self.now), self.result())
+        self.connection.close()
+        alias.unlink()
+        self.database.rename(alias)
+        self.assertEqual(summary.summarize(str(alias), self.now)["todayMinutes"], 45)
+
     def test_committed_wal_data_is_visible(self):
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.add("2026-10-26T11:00:00+05:30", "2026-10-26T11:45:00+05:30")
