@@ -209,3 +209,22 @@ The Python collector now decodes complete rows together, keeps an unfinished UTF
 Run [check_frames.py](check_frames.py) with copies of the collector's network module from [9685e6e and 0fcaef6](https://github.com/wrestle-R/HyprTrack/compare/9685e6e...0fcaef6) as the two arguments. Seven alternating pairs ran on the same logical CPU. One in 200 counters changed in the first three cases. The last case changed every counter. The script checks totals, excluding live capture and disk writes. Memory is the increase from just before replay to the final flush. Allocator behavior varies between runs. The extra reference per row can cost memory on a first report or when every process is new.
 
 A separate comparison matched each frame's pending totals, identities and unknown counters across 311,180 rows in 1,500 frames. All 75 collector tests passed. The updated file is installed for the next normal collector start. The live process stayed running to avoid a gap in tracking. These figures describe the Python reader only.
+
+## Task-tick desktop sync, 27 December
+
+The desktop still checks for missed events every 30 seconds. It used to save the final sync result again after saving the same checkpoint. A successful checkpoint now finishes that work. The retry remains if the save fails. The native store checks the account and version before comparing the full state. An unchanged committed state skips the database update, version increment and sidebar marker. Edits, changed history, acknowledgements and advances to the sync cursor still count as changes.
+
+| Items and workload | Syncs | CPU before → after | Peak RSS before → after | SQLite updates before → after | Bytes written before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 100 unchanged | 200 | 790 → 269 ms | 5,888 → 5,368 KiB | 400 → 0 | 1,724,960 → 0 |
+| 100 with an edit each sync | 200 | 686 → 266 ms | 5,876 → 5,492 KiB | 400 → 200 | 2,705,520 → 1,880,120 |
+| 1,000 unchanged | 20 | 732 → 252 ms | 14,768 → 9,340 KiB | 40 → 0 | 465,840 → 0 |
+| 1,000 with an edit each sync | 20 | 668 → 276 ms | 14,780 → 10,748 KiB | 40 → 20 | 1,434,040 → 1,351,500 |
+
+For the 100-item idle case, this saved about 2.6 ms of CPU per check. The larger list saved about 5.3 MiB of peak memory during the replay. These results cover native storage work in isolation. They do not measure total desktop idle RAM or include the webview, network or rendering.
+
+Run [check_tick.py](check_tick.py) with the old and new copies of `desktop/src-tauri/src/main.rs` from [Task-tick 8d98180 and 9b9577d](https://github.com/wrestle-R/Task-tick/compare/8d98180...9b9577d). The script compiles the storage functions and sidebar marker writer with bundled SQLite and uses temporary databases with WAL and full synchronization. The desktop callback tests established the sequence to replay. Each sync starts with one read, then two load/save pairs in the old version and one in the revised version. The edit case changes the first title, its confirmed copy and the cursor.
+
+Figures are medians of seven alternating pairs on one logical CPU. Each process starts fresh. CPU includes fixture setup and marker checks. Memory is Linux VmHWM before the final verification. Bytes are the increase in /proc/self/io wchar during the loop on tmpfs, so they measure writes issued by the process, including the marker, without estimating physical disk traffic. Marker counts matched database changes exactly. The final account contents matched apart from the expected version counters. Stale versions and inactive accounts were rejected.
+
+All 14 core tests, ten regular Rust tests, type checks and both production frontend builds passed. The notification round trip used a private D-Bus test service. Twenty isolated desktop and browser callback cases covered retries, multi-batch failures, account changes and concurrent edits with and without browser locks. Both desktop binaries started on an isolated display with an empty profile and no external network. The test checked the sign-in boundary, socket permissions, sidebar marker and watcher disconnect. No live account was used.
