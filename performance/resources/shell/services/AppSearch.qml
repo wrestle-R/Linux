@@ -3,6 +3,7 @@ pragma Singleton
 import qs.modules.common
 import qs.modules.common.functions
 import Quickshell
+import QtQml
 
 /**
  * - Eases fuzzy searching for applications by name
@@ -40,13 +41,20 @@ Singleton {
         }
     ]
 
-    // Keep the first desktop entry for each ID, in discovery order.
-    readonly property var byId: {
+    // Discovery can emit one change per app in the same event loop turn.
+    // Index the finished batch once, keeping the first entry for each ID.
+    property var byId: new Map()
+    Component.onCompleted: rebuildCatalog()
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged() { Qt.callLater(root.rebuildCatalog); }
+    }
+    function rebuildCatalog() {
         const apps = new Map();
         for (const app of DesktopEntries.applications.values) {
             if (!apps.has(app.id)) apps.set(app.id, app);
         }
-        return apps;
+        root.byId = apps;
     }
     readonly property list<DesktopEntry> list: Array.from(byId.values())
 

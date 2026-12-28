@@ -23,17 +23,6 @@ Singleton {
         }
     }
 
-    // https://specifications.freedesktop.org/menu/latest/category-registry.html
-    property list<string> mainRegisteredCategories: ["AudioVideo", "Development", "Education", "Game", "Graphics", "Network", "Office", "Science", "Settings", "System", "Utility"]
-    property list<string> appCategories: DesktopEntries.applications.values.reduce((acc, entry) => {
-        for (const category of entry.categories) {
-            if (!acc.includes(category) && mainRegisteredCategories.includes(category)) {
-                acc.push(category);
-            }
-        }
-        return acc;
-    }, []).sort()
-
     // Load user action scripts from ~/.config/illogical-impulse/actions/
     // Uses FolderListModel to auto-reload when scripts are added/removed
     property var userActionScripts: {
@@ -246,6 +235,7 @@ Singleton {
 
     function resultAt(array, index) {
         const entry = array[index];
+        if (entry instanceof DesktopEntry) return root.resultForApp(entry);
         if (typeof entry !== "string") return entry;
         if (root.query.startsWith(Config.options.search.prefix.emojis))
             return root.emojiResult(entry);
@@ -404,9 +394,10 @@ Singleton {
         }
 
         ////////////////// Init ///////////////////
-        const appResultObjects = AppSearch.fuzzyQuery(
-            StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app)
-        ).map(entry => root.resultForApp(entry));
+        // ii only needs a full row when ListView requests a delegate.
+        // Waffle groups by row type first, so keep its complete objects.
+        const apps = AppSearch.fuzzyQuery(StringUtils.cleanPrefix(root.query, Config.options.search.prefix.app));
+        const appResultObjects = Config.options.panelFamily === "ii" ? apps : apps.map(entry => root.resultForApp(entry));
         const prefixes = Config.options.search.prefix;
         const defaults = prefixes.showDefaultActionsWithoutPrefix;
         const actionPrefix = prefixes.action;

@@ -30,7 +30,9 @@ Run check_cache.py, check_idle.py, check_expiry.py and check_thumbnails.py with 
 
 ## Launcher follow-up
 
-Run check_typing.py to replay 12 search edits per sequence. The two original run medians were 1.3 and 0.6 ms per sequence. With reusable command and web rows they were 0.2 and 0.4 ms. IDs, names, types and verbs matched. This measures result construction only.
+Run `python3 check_typing.py` from this directory with QuickShell and the ii shell installed. The current replay uses a disposable home with 80 synthetic apps, fixes the input order for tied scores and compares all result IDs, names, types, verbs, icons and action names against commit `99a7e15`. The two versions returned identical results. The replay observed 80 app list updates before batching and one after. Preparing seven visible rows created 80 app objects before and seven after. It also measures a 12-edit sequence. Times varied with laptop load, especially for repeated typing. These measurements exclude drawing.
+
+An earlier replay measured result construction alone. The two original run medians were 1.3 and 0.6 ms per sequence. With reusable command and web rows they were 0.2 and 0.4 ms. IDs, names, types and verbs matched. This measures result construction only.
 
 Run check_images.py for the synthetic image test. Loading placeholders only when needed saved roughly 0.14 MiB across 500 decorative images. This small difference may be within measurement noise. The drawer and OCR sources have separate Git histories.
 
